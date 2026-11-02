@@ -1,9 +1,9 @@
 # conda env for in_grasp_py:  conda env create -f environment.yml && conda activate ihm
 # Kept separate from gepetto_py10 so these C++ packages stay out of the CUDA/Theseus env.
-# Entries marked "verify" have not been resolved yet (MIGRATION.md M2).
 name: ihm
 channels:
   - conda-forge
+  - nodefaults
 dependencies:
   - python=3.11
   # build
@@ -13,15 +13,15 @@ dependencies:
   - pybind11
   - scikit-build-core
   # planner C++ deps
-  - pagmo-devel>=2.19          # verify: built with IPOPT support
+  - pagmo-devel>=2.19
   - ipopt
-  - orocos-kdl                 # verify
-  - urdfdom                    # verify
-  - urdfdom_headers            # verify
+  - orocos-kdl
+  - urdfdom
+  - urdfdom_headers
   - eigen
   - libboost-devel
   - tbb-devel
-  # pagmo_plugins_nonfree: verify availability on conda-forge; else build from source (M2)
+  # pagmo_plugins_nonfree and kdl_parser are not on conda-forge: built/vendored by the CMake build (M2)
   # SNOPT 7.4 build (M5): needs a Fortran compiler; SNOPT itself is never installed from here
   - fortran-compiler
   # python

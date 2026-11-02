@@ -1,8 +1,89 @@
 cmake_minimum_required(VERSION 3.18)
 project(in_grasp LANGUAGES CXX)
 
-# Placeholder. M2 (see ../MIGRATION.md) adds:
-#   - vendored ROS-free ll4ma pieces under cpp/third_party/ll4ma
-#   - the planner shell (cpp/planner.cpp) + pybind11 bindings
-#   - add_variant(<name> <method .cpp>) building one extension per method variant,
-#     compiling the method sources unmodified from ../in_grasp_manipulation/src/problems/
+# ROS-free build of the relaxed-rigidity in-grasp planner (MIGRATION.md §3, M2).
+# The method sources are compiled unmodified from ../in_grasp_manipulation.
+
+set(CMAKE_CXX_STANDARD 17)  # pagmo >= 2.11 needs C++17; the originals were C++11
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+
+option(IN_GRASP_BUILD_TOOLS "Build the C++ smoke test executable" ON)
+
+set(IHM_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../in_grasp_manipulation)
+set(IHM_METHODS_DIR ${IHM_ROOT}/src/problems)
+if(NOT EXISTS ${IHM_METHODS_DIR}/in_grasp_rr_const.cpp)
+  message(FATAL_ERROR "Method sources not found under ${IHM_METHODS_DIR}; build from the in_hand_manipulation checkout")
+endif()
+
+find_package(Pagmo REQUIRED)
+find_package(orocos_kdl REQUIRED)
+find_package(urdfdom REQUIRED)
+find_package(Eigen3 REQUIRED)
+find_package(Boost REQUIRED)
+
+# SNOPT goes through pagmo_plugins_nonfree, which loads libsnopt7_c at runtime.
+# Without the plugin the planner still builds, with IPOPT only.
+find_package(pagmo_plugins_nonfree QUIET)
+if(pagmo_plugins_nonfree_FOUND)
+  message(STATUS "in_grasp: SNOPT support ON (pagmo_plugins_nonfree ${pagmo_plugins_nonfree_VERSION})")
+else()
+  message(STATUS "in_grasp: SNOPT support OFF (pagmo_plugins_nonfree not found; see scripts/install_ppnf.sh)")
+endif()
+
+# Vendored, ROS-stripped ll4ma pieces (see cpp/third_party/ll4ma/README.md).
+set(LL4MA_DIR ${CMAKE_CURRENT_SOURCE_DIR}/cpp/third_party/ll4ma)
+add_library(ll4ma_vendored STATIC
+  ${LL4MA_DIR}/src/robot_kdl.cpp
+  ${LL4MA_DIR}/src/kdl_parser.cpp
+  ${LL4MA_DIR}/src/opt_problem_base.cpp
+)
+target_include_directories(ll4ma_vendored PUBLIC ${LL4MA_DIR}/include)
+target_compile_definitions(ll4ma_vendored PUBLIC LL4MA_COLLISION_MODEL=false)
+target_link_libraries(ll4ma_vendored PUBLIC
+  Pagmo::pagmo
+  ${orocos_kdl_LIBRARIES}
+  urdfdom::urdfdom_model
+  Eigen3::Eigen
+  Boost::headers
+)
+target_include_directories(ll4ma_vendored PUBLIC ${orocos_kdl_INCLUDE_DIRS})
+
+# add_variant(<name> <method source>): the planner shell + one method, as a static library
+# in_grasp_<name>. Every method defines opt_problems::optProblem, so variants never share a binary.
+function(add_variant name method_src)
+  set(target in_grasp_${name})
+  add_library(${target} STATIC ${CMAKE_CURRENT_SOURCE_DIR}/cpp/planner.cpp ${IHM_METHODS_DIR}/${method_src})
+  target_include_directories(${target} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/cpp ${IHM_ROOT}/include)
+  # The originals define SPARSE_GRADIENT on line 1 of each translation unit.
+  target_compile_definitions(${target} PUBLIC SPARSE_GRADIENT=true PRIVATE IN_GRASP_VARIANT="${name}")
+  target_link_libraries(${target} PUBLIC ll4ma_vendored)
+  if(pagmo_plugins_nonfree_FOUND)
+    target_compile_definitions(${target} PUBLIC IN_GRASP_WITH_SNOPT)
+    target_link_libraries(${target} PUBLIC Pagmo_plugins_nonfree::pagmo_plugins_nonfree)
+  endif()
+endfunction()
+
+set(IN_GRASP_VARIANTS rr_const rr_cost)
+add_variant(rr_const in_grasp_rr_const.cpp)          # live method (in_grasp_server's default)
+add_variant(rr_cost methods/in_grasp_rr_cost.cpp)    # used for the benchmark
+
+if(IN_GRASP_BUILD_TOOLS)
+  enable_testing()
+  foreach(v IN LISTS IN_GRASP_VARIANTS)
+    add_executable(in_grasp_smoke_${v} cpp/smoke_main.cpp)
+    target_link_libraries(in_grasp_smoke_${v} PRIVATE in_grasp_${v})
+    target_compile_definitions(in_grasp_smoke_${v} PRIVATE
+      IN_GRASP_DEFAULT_URDF="${IHM_ROOT}/urdf/allegro.urdf")
+    add_test(NAME smoke_${v} COMMAND in_grasp_smoke_${v})
+  endforeach()
+  # M2 acceptance: no ROS header anywhere in the include closure (reads Ninja's dependency log).
+  if(CMAKE_GENERATOR MATCHES "Ninja")
+    add_test(NAME no_ros_headers COMMAND ${CMAKE_COMMAND}
+      -DNINJA=${CMAKE_MAKE_PROGRAM} -DBUILD_DIR=${CMAKE_BINARY_DIR}
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/cpp/tests/check_no_ros_headers.cmake)
+  endif()
+endif()

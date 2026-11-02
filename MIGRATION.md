@@ -19,7 +19,7 @@ is to run it from Python 3 and drive interactive [viser](https://viser.studio) d
 |---|---|---|---|
 | M0 Bookkeeping | **done** | ½–1 d | Docs, `.gitignore`, repo-audit README, `in_grasp_py/` skeleton |
 | M1 Replay viewer (pure Python) | **done** | 1–2 d | `python -m in_grasp.viz --replay`; FK reproduces Bala's reached poses to < 1 µm |
-| M2 ROS-free C++ core | not started | 3–5 d | |
+| M2 ROS-free C++ core | **done** | 3–5 d | ROS-free build, `rr_const`/`rr_cost`; IPOPT plans goal #0 to 3.0 mm / 1.5° in 0.26 s; ctest 3/3 |
 | M3 Python 3 bindings | not started | 2–3 d | |
 | M4 Live viser demo | not started | 3–4 d | |
 | M5 SNOPT + fidelity check | not started | 2–4 d | SNOPT 7.4-1.1 source available (`~/Downloads/snopt7.zip`), not built |
@@ -90,16 +90,20 @@ Key properties:
 in_grasp_py/
   pyproject.toml          # scikit-build-core + pybind11; dist name "in-grasp", import name "in_grasp"
   environment.yml         # conda-forge env (see §5)
-  CMakeLists.txt          # add_variant(<name> <method .cpp>) → one extension per variant
+  CMakeLists.txt          # add_variant(<name> <method .cpp>) → one library (M3: extension) per variant   [M2]
+  scripts/install_ppnf.sh # builds pagmo_plugins_nonfree into the env (SNOPT plugin)                      [M2]
   cpp/
-    third_party/ll4ma/    # vendored minimal copies, ROS removed, upstream commits recorded in a README
-      ll4ma_kdl/manipulator_kdl/robot_kdl.{h,cpp}           # from ll4ma_kdl main@78fa833
-      ll4ma_opt_utils/problems/opt_problem_base.{hpp,cpp}   # from ll4ma_opt_utils main@4ea5bfa
-      ll4ma_opt_wrapper/{debug.h,pagmo_opt/wrapper.hpp}     # from ll4ma_opt_utils main@4ea5bfa
-      kdl_parser/                                           # URDF→KDL tree builder (BSD) on urdfdom
-    planner.{hpp,cpp}     # Config / Request / Result structs; port of in_grasp_call()
-    bindings.cpp          # pybind11
-    smoke_main.cpp        # C++ smoke test
+    third_party/ll4ma/    # vendored minimal copies, ROS removed; provenance + changes in its README      [M2]
+      include/ll4ma_kdl/{debug.h,manipulator_kdl/robot_kdl.h}       # ll4ma_kdl main@78fa833
+      include/ll4ma_opt_utils/problems/opt_problem_base.hpp         # ll4ma_opt_utils main@4ea5bfa
+      include/ll4ma_opt_wrapper/{debug.h,pagmo_opt/wrapper.hpp}     # ll4ma_opt_utils main@4ea5bfa
+      include/kdl_parser/kdl_parser.hpp                             # ROS kdl_parser (BSD), on urdfdom
+      include/ll4ma_compat/{tf_matrix,urdf_model}.hpp               # tf math + urdf::Model stand-ins
+      src/{robot_kdl,opt_problem_base,kdl_parser}.cpp
+    planner.{hpp,cpp}     # Config / Request / SolverOptions / Result; port of in_grasp_call()        [M2]
+    smoke_main.cpp        # C++ smoke test (in_grasp_smoke_<variant>)                                 [M2]
+    tests/check_no_ros_headers.cmake                                                                  [M2]
+    bindings.cpp          # pybind11                                                                  [M3]
   src/in_grasp/
     assets/               # the 12 Allegro meshes allegro.urdf needs (copied, see §6)       [M1]
     paths.py              # repo / data / URDF / YCB locations (env overrides)              [M1]
@@ -162,8 +166,8 @@ Each milestone lists its tasks and the acceptance criteria that mark it done.
 **Run (until the `ihm` env exists):**
 ```bash
 cd in_grasp_py
-PYTHONPATH=src conda run -n gepetto_py10 python -m in_grasp.viz --replay   # http://localhost:8080
-PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 conda run -n gepetto_py10 python -m pytest -q
+PYTHONPATH=src conda run -n ihm python -m in_grasp.viz --replay   # http://localhost:8080
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 conda run -n ihm python -m pytest -q
 ```
 
 **Findings:**
@@ -177,33 +181,64 @@ PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 conda run -n gepetto_py10 python -m pytest -q
 - **Environment:**
   - pandas in `gepetto_py10` is broken (missing `pytz`), so M1 uses only `csv`/numpy/scipy, and pandas was dropped from the package deps.
   - yourdfpy emits NumPy deprecation warnings (its code, harmless).
+  - Correction (M2): M1 was verified with `gepetto_py10`'s python called directly. `conda run -n gepetto_py10` does not work, because that env sets `PYTHONNOUSERSITE=1` and yourdfpy is only in `~/.local`. The commands above now use `ihm`, where all 26 tests pass and the viewer serves.
 
 ### M2 ROS-free C++ core (3–5 d)
-- [ ] Create a conda env from `environment.yml` (§5) and confirm every package resolves.
-- [ ] Vendor and strip the ll4ma pieces:
-  - Remove `ros/ros.h`, `tf`, `tf_conversions`, `eigen_conversions`, `geometry_msgs` and `urdf/model.h`.
-  - Keep the file-based `robotKDL(file_name, base_names, EE_names, …)` constructor.
-  - Replace `urdf::Model` and `kdl_parser` with urdfdom plus a vendored tree builder.
-  - Compile with `LL4MA_COLLISION_MODEL=false`.
-- [ ] Port the planner shell (`planner.{hpp,cpp}`) from `in_grasp_call()`:
-  - `Config{urdf_path, base_frames, ee_frames, joint_names}`, defaulting to the values in `in_grasp_manipulation/config/robot/allegro.yaml`;
-  - `Request` / `Result` structs mirroring `in_grasp_manipulation/srv/InGraspManipulation.srv`;
-  - `solver ∈ {snopt, ipopt}`, `snopt_library`, `time_limit`, `seed`.
-- [ ] CMake `add_variant()`: compile `planner.cpp` and one method `.cpp` (unmodified) into a library per variant. Define `SPARSE_GRADIENT` in both, as the originals do on line 1.
-- [ ] IPOPT path: `pagmo::ipopt` with `hessian_approximation=limited-memory`, and the same c_tol of 1e-4.
-- [ ] Shell fixes (behaviour-preserving for the finger sets used in practice):
-  - [ ] Map the finger offset matrices by finger id. They are pushed in `fingers` order (`in_grasp_server.cpp:394-403`) but read as `data_mats_[f]` (`in_grasp_rr_const.cpp:368`). Today only finger sets whose non-rigid IDs are 0..k-1 work.
-  - [ ] Validate requests:
-    - `rigid_finger == 3`, since the thumb is hardcoded at several server sites;
-    - `fingers` contains 3;
-    - `weights.size() >= 5`, since `weights[4]` is read unchecked;
-    - `T >= 1`.
-  - [ ] Make the SNOPT library path a parameter. The hardcoded `pagmo::snopt7(false,"/usr/local/lib/")` (`in_grasp_server.cpp:461`) is a directory, and upstream ppnf wants the `.so` file.
-  - [ ] Add a time limit (SNOPT `Time limit`, IPOPT `max_cpu_time`) for the ≈13 s outliers. Default it off in benchmark mode.
-  - [ ] Fill `time_from_start` and `metrics`: solve time, objective, max constraint violation, solver status.
-- [ ] `smoke_main`: plan goal #0 of `relaxed-rigidity.csv` with IPOPT.
+- [x] Create a conda env from `environment.yml` (§5) and confirm every package resolves. Everything resolves from conda-forge except `pagmo_plugins_nonfree` and `kdl_parser`. ppnf is built by `in_grasp_py/scripts/install_ppnf.sh`; `kdl_parser` is vendored.
+- [x] Vendor and strip the ll4ma pieces into `in_grasp_py/cpp/third_party/ll4ma/` (provenance and per-file changes in its README):
+  - ROS includes are replaced by two small compat headers: `ll4ma_compat/tf_matrix.hpp` (ROS tf's own `Matrix3x3`/`Quaternion` algorithms, so RPY extraction matches bit for bit) and `ll4ma_compat/urdf_model.hpp` (`urdf::Model` on urdfdom).
+  - The file-based `robotKDL(file_name, base_names, EE_names, link_names, grav)` constructor is kept; the `ros::NodeHandle` ones are removed.
+  - `kdl_parser` is vendored (BSD) on urdfdom.
+  - `LL4MA_COLLISION_MODEL=false`.
+- [x] Port the planner shell (`in_grasp_py/cpp/planner.{hpp,cpp}`) from `in_grasp_call()`:
+  - `Config` defaults to `in_grasp_manipulation/config/robot/allegro.yaml`;
+  - `Request` mirrors the srv; poses are 4×4 matrices in `palm_link`;
+  - `SolverOptions{solver, snopt_library, snopt_minor_version, time_limit, max_iterations, seed, verbosity}`;
+  - `Result{joint_traj, obj_traj, final_object_pose, solve_time, initial_cost, final_cost, max_constraint_violation, feasible, solver_status}`.
+- [x] CMake `add_variant()`: `planner.cpp` plus one unmodified method `.cpp` per static library. `rr_const` and `rr_cost` are built. SNOPT support is switched on automatically when ppnf is found; otherwise the build is IPOPT-only.
+- [x] IPOPT path: `pagmo::ipopt` with `hessian_approximation=limited-memory` and `tol=1e-4`. The inequalities are shifted by 0.99·c_tol for IPOPT only (see findings).
+- [x] Shell fixes:
+  - [x] The finger offset matrices are stored by finger id (`data_mat[f]`). The server pushed them in `fingers` order (`in_grasp_server.cpp:394-403`), but the methods read `data_mats_[f]` (`in_grasp_rr_const.cpp:368`).
+  - [x] `Planner::validate()` throws `std::invalid_argument` on:
+    - 16 init joints missing;
+    - `rigid_finger != 3`;
+    - `fingers` not unique, not in 0..3, or missing 3;
+    - `weights.size() < 5`;
+    - `T < 1`;
+    - bad `final_joints` / `initial_jtraj` shapes;
+    - an unknown solver, or SNOPT requested without support or a library path.
+  - [x] The SNOPT library path is a parameter: the full path of `libsnopt7_c.so`, plus `snopt_minor_version`, which defaults to 4.
+  - [x] Time limit: SNOPT `Time limit`, IPOPT `max_wall_time`. It's off by default (`time_limit <= 0`).
+  - [x] Metrics are in `Result`. `time_from_start` was dropped: the original never set it (timing came from `trajectory_smoothing`), so playback timing is left to the viewer.
+  - [x] New fix: the start point is clamped to the joint limits (see findings).
+- [x] `smoke_main` (`in_grasp_smoke_<variant>`) plans goal #0 the way `generate_in_grasp.py` does: T=1, then T=10 seeded with the stage-1 final joints.
+- [x] CTest: `smoke_rr_const`, `smoke_rr_cost`, `no_ros_headers` (reads Ninja's dependency log, about 8.6k header entries).
 
-**Accept:** `smoke_main` returns T+1 joint points with max constraint violation ≤ 1e-4, and a test greps the build's include closure and finds no ROS headers.
+**Accept:** `smoke_main` returns T+1 joint points with max constraint violation ≤ 1e-4, and a test greps the build's include closure and finds no ROS headers. **Met (2026-11-02):** `ctest` 3/3 passed.
+
+**Run:**
+```bash
+cd in_grasp_py
+conda run -n ihm cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH=$HOME/miniconda3/envs/ihm
+conda run -n ihm cmake --build build
+conda run -n ihm ctest --test-dir build --output-on-failure
+conda run -n ihm build/in_grasp_smoke_rr_const      # [urdf] [ipopt|snopt] [libsnopt7_c.so]
+```
+
+**Findings:**
+- **Goal #0 (Apple, fingers 0,1,3) with IPOPT:**
+
+  | Variant | Object pose vs goal | Solve time (T=1 + T=10) | Status |
+  |---|---|---|---|
+  | `rr_const` | 58.3 mm / 21.9° → **3.0 mm / 1.5°** | 0.03 s + 0.23 s | both feasible |
+  | `rr_cost` | → 3.6 mm / 1.8° | 0.10 s + 0.19 s | both feasible |
+
+  Bala's stored SNOPT result for the same goal, replayed in M1, is 2.3 mm / 1.6°.
+- **Why the inequalities are shifted for IPOPT:** every inequality in the methods is a squared term, `g(x) = w·‖e‖² ≤ 0` (velocity hinge², rigidity error²). It is never negative, so the feasible set has no interior. SNOPT handles this within its "Major feasibility tolerance", which ppnf sets to `min(c_tol)` = 1e-4, so under SNOPT the effective constraint is `g ≤ 1e-4`. That tolerance is what makes the rigidity "relaxed". An interior-point method instead fails the constraint qualification: unshifted, IPOPT reported `Infeasible_Problem_Detected` and never moved off the seed. The IPOPT path therefore solves `g(x) − 0.99e-4 ≤ 0`, via a UDP wrapper in `planner.cpp`. Feasibility and violation are still reported against the original problem with c_tol = 1e-4.
+- IPOPT's default `tol` (1e-8) hit the 500-iteration cap at T=10 (6.3 s). `tol=1e-4`, matching the server's SNOPT "Major optimality tolerance", converges in about 0.2 s with the same result.
+- **Seed clamping:** when the stage-1 solution sits exactly on a joint limit, the server's seed interpolation `j0 + (final − j0)·1.0` overshoots it by one ulp. SNOPT projects the start point onto the bounds itself; pagmo's IPOPT throws. The shell clamps, which leaves SNOPT unaffected.
+- **Toolchain:** conda-forge gave pagmo 2.20 (with IPOPT and NLopt), IPOPT 3.14.19, orocos-kdl 1.5, urdfdom 6, Eigen 5.0.1, Boost 1.90 and GCC 15. Bala's C++11 sources compiled unmodified as C++17. The only warnings are the empty virtual stubs, which are never called.
+- urdfdom warns `link 'allegro_mount' material 'color_j7' undefined` when loading `allegro.urdf`. It's harmless.
 
 ### M3 Python 3 bindings (2–3 d)
 - [ ] pybind11 bindings exposing `Planner(config, variant="rr_const").plan(request) -> Result`, with NumPy arrays in and out.
@@ -244,9 +279,10 @@ SNOPT source: `/home/joe/Downloads/snopt7.zip` is **SNOPT 7.4-1.1** (Gill & Wong
 - [ ] Build the Fortran library and the C interface with gfortran (≥4.4) into a local prefix (e.g. `~/.local/opt/snopt7`).
   - `INSTALL` says `./configure --with-c` (or `--with-c-cpp`), then `make && make interface && make install`. `interfaces/README.C` says `--with-api`; try `INSTALL`'s flags first.
   - Expected outputs: `libsnopt7.so` plus the C wrapper (`snopt_cwrap`, i.e. `snInit` / `setIntParameter` / `solveA` …).
-- [ ] Check that the resulting C library matches the API pagmo_plugins_nonfree loads. I believe upstream ppnf's `snopt7` takes a SNOPT minor-version argument to select the pre-7.6 vs 7.6 C API, so pass 4 here; verify against the installed ppnf. If upstream ppnf can't drive 7.4, fall back to building `libsnopt7_c` from `snopt-interface` (upstream, or Bala's `balakumar-s/snopt-interface@ll4ma_pkgs`).
+- [ ] Install ppnf into the env: `conda activate ihm && bash in_grasp_py/scripts/install_ppnf.sh`. It clones and builds `esa/pagmo_plugins_nonfree@687a453`, which is v0.27 plus build fixes. Then re-run CMake; it should print `SNOPT support ON`.
+- [ ] Check that the resulting C library matches the API ppnf loads. Upstream ppnf's `snopt7(screen_output, library_path, minor_version)` supports two C APIs: 7.2–7.6 (`minor_version ≤ 6`) and 7.7. `SolverOptions::snopt_minor_version` defaults to 4 for 7.4-1.1. If ppnf can't drive 7.4, fall back to building `libsnopt7_c` from `snopt-interface` (upstream, or Bala's `balakumar-s/snopt-interface@ll4ma_pkgs`).
 - [ ] Toy check: run the SNOPT `interfaces/cexamples/toyC` example, then a pagmo+ppnf toy problem, before wiring it into the planner.
-- [ ] `solver="snopt"` end-to-end. Confirm option handling: upstream may ignore "Major iterations limit" set via `set_numeric_option`, so decide whether to keep it as-is for fidelity or switch to `set_integer_option`, and record the choice in the decision log.
+- [ ] `solver="snopt"` end-to-end (`build/in_grasp_smoke_rr_const <urdf> snopt <path>/libsnopt7_c.so`). The shell now sets "Major iterations limit" with `set_integer_option`, which is the decision-log entry. Also check that SNOPT 7.4 accepts the "Time limit" option; it's only set when `time_limit > 0`.
 - [ ] `bench.py`: run 100 goals × {rr, rpo, rp} with `_rr_cost`, plus `_ik_rigid` and `_point_contact` if built, and compare with `in_grasp_manipulation/scripts/in_grasp_bih`.
 - [ ] Record the results table and timing distribution in this doc.
 
@@ -270,19 +306,19 @@ Tracked here; not scheduled.
 
 ## 5. Dependencies (new stack)
 
-**conda-forge** (to be confirmed in M2; build from source if a package is missing):
+**conda-forge** (all confirmed in M2 except ppnf; versions resolved on 2026-11-02 in parentheses):
 
 | Package | Purpose |
 |---|---|
 | python 3.11 | runtime |
-| pagmo-devel (≥2.19, C++17) | optimizer framework. Bala used a fork of 2.10 (`balakumar-s/pagmo2`) |
-| pagmo_plugins_nonfree | SNOPT7 wrapper (runtime `.so` load) |
-| ipopt | fallback solver (pagmo must be built with IPOPT) |
-| orocos-kdl, urdfdom, urdfdom_headers | kinematics + URDF parsing |
-| eigen, boost, tbb | C++ deps |
-| pybind11, scikit-build-core, cmake, ninja | build |
+| pagmo-devel (≥2.19, C++17; got 2.20 with IPOPT + NLopt) | optimizer framework. Bala used a fork of 2.10 (`balakumar-s/pagmo2`); `wrapper.hpp` compiles against 2.20 unchanged |
+| pagmo_plugins_nonfree | SNOPT7 wrapper (runtime `.so` load). **Not on conda-forge**: `in_grasp_py/scripts/install_ppnf.sh` builds `esa/pagmo_plugins_nonfree@687a453` into the env. Optional at build time |
+| ipopt (3.14.19) | fallback solver (the conda-forge pagmo is built with IPOPT) |
+| orocos-kdl (1.5), urdfdom (6.0), urdfdom_headers | kinematics + URDF parsing. ROS `kdl_parser` is not packaged; a reduced copy is vendored |
+| eigen (5.0.1), boost (1.90), tbb | C++ deps |
+| pybind11, scikit-build-core, cmake, ninja, cxx-compiler (GCC 15), fortran-compiler | build (Fortran for SNOPT in M5) |
 
-**pip:** viser (1.1.x is what `gepetto_py10` has), yourdfpy, trimesh, numpy, pandas, pytest.
+**pip:** viser (1.1.1 in `ihm`), yourdfpy, trimesh. numpy, pandas and pytest come from conda-forge.
 
 **SNOPT7:** commercial and licensed. **SNOPT 7.4-1.1 source** is at `/home/joe/Downloads/snopt7.zip`. Building it needs gfortran (≥4.4) plus the C interface (see M5). It's not needed at build time of `in_grasp`; it's loaded at runtime. Keep it out of git.
 
@@ -345,12 +381,12 @@ Everything else (≈200 Python 2 files) stays untouched as legacy.
 
 | Risk | Mitigation |
 |---|---|
-| API drift from Bala's pagmo2 v2.10 fork to upstream 2.19 in `wrapper.hpp` (`con_optimization`) | Compile in M2 week 1; add small shims in the vendored copy |
+| API drift from Bala's pagmo2 v2.10 fork to upstream 2.19 in `wrapper.hpp` (`con_optimization`) | **Resolved (M2):** compiles unchanged against pagmo 2.20 |
 | Upstream pagmo_plugins_nonfree differs from Bala's fork (`snopt7` ctor path semantics, integer vs numeric options) | Path becomes a parameter; decide option handling in M5 and log it |
-| SNOPT **7.4** (pre-7.6 C API) incompatible with upstream ppnf's C interface | Check the ppnf minor-version / API option early; fallback: build `libsnopt7_c` via `snopt-interface` (Bala's `ll4ma_pkgs` fork matched this setup) |
+| SNOPT **7.4** (pre-7.6 C API) incompatible with upstream ppnf's C interface | Upstream ppnf supports the 7.2–7.6 API (`minor_version` ≤ 6; we pass 4). Still to be verified with a real build in M5. Fallback: build `libsnopt7_c` via `snopt-interface` (Bala's `ll4ma_pkgs` fork matched this setup) |
 | Licensed SNOPT source accidentally committed | Build outside the repo; reference by path / env var only |
-| IPOPT gives different solutions than SNOPT | IPOPT is for bring-up only; fidelity is judged with SNOPT in M5 |
-| conda-forge lacks a package (ppnf, orocos-kdl, urdfdom) | Build that one from source inside the env |
+| IPOPT gives different solutions than SNOPT | IPOPT solves a shifted problem (`g ≤ 0.99·c_tol`, see M2 findings), so its solutions are close to but not identical with SNOPT's. Fidelity is judged with SNOPT in M5 |
+| conda-forge lacks a package (ppnf, orocos-kdl, urdfdom) | **Resolved (M2):** only ppnf is missing; it's built by `scripts/install_ppnf.sh`, and the build works without it (IPOPT only) |
 | YCB mesh origin ≠ Bala's object frame (ArUco/centroid based) | Visual offset only; calibrate with `in_grasp_manipulation/data/initial_data/object_grasps/object_centroids.csv` or accept |
 | SNOPT not thread-safe | Single global solve lock |
 | ≈15% of solves hit ≈13 s | Demo time limit; warm start |
@@ -377,10 +413,15 @@ These come from the method and stay unless they're explicitly changed.
 | 2026-11-02 | Keep Bala's C++ method + pagmo; strip the ROS shell; pybind11 to Python 3 | Exact same math and solver, so his benchmark numbers can be reproduced |
 | 2026-11-02 | SNOPT stays primary (runtime-loaded); IPOPT fallback via a `solver` param | License available but not installed yet; unblocks bring-up |
 | 2026-11-02 | Use the provided SNOPT 7.4-1.1 source; build it outside the repo into a local prefix; never commit it | Licensed code; same SNOPT generation Bala's install flow used |
-| 2026-11-02 | The user makes all git commits; work pauses at commit points | User preference |
+| 2026-11-02 | The user decides when commits happen; work pauses at commit points | User preference |
 | 2026-11-02 | viser in-process (no middleware) | Purely kinematic, single process, simplest |
 | 2026-11-02 | Vendor ROS-stripped minimal copies of `ll4ma_kdl` / `ll4ma_opt_utils` pieces, recording upstream commits | Their catkin packaging can't be used without ROS; only ~5 files needed |
 | 2026-11-02 | Method `.cpp` files compiled unmodified from their original location | Single source of truth; fidelity |
+| 2026-11-02 | ROS `tf` math is replaced by a port of tf's own `Matrix3x3` algorithms, not by Eigen/KDL equivalents | RPY extraction (gimbal-lock branch, solution choice) must match the original bit for bit |
+| 2026-11-02 | SNOPT is optional at build time (`IN_GRASP_WITH_SNOPT` when ppnf is found) | Builds and tests work before SNOPT/ppnf are installed |
+| 2026-11-02 | IPOPT path: inequalities shifted by 0.99·c_tol, `tol=1e-4`, start point clamped to bounds | The methods' squared-error inequalities have no interior; this matches SNOPT's effective `g ≤ c_tol`. Unshifted IPOPT reports infeasible |
+| 2026-11-02 | SNOPT "Major iterations limit" is set with `set_integer_option` | Upstream ppnf passes integer options through `snSetInt`; Bala's fork took it as numeric |
+| 2026-11-02 | The finger-offset matrices are stored by finger id (shell fix) | The server stored them by position in `fingers`, but the methods index them by id. Behaviour is unchanged for `[0,1,3]` and `[0,1,2,3]` |
 
 ---
 
@@ -400,3 +441,4 @@ These come from the method and stay unless they're explicitly changed.
 - 2026-11-02: SNOPT source identified (7.4-1.1, `~/Downloads/snopt7.zip`); M5 build steps and the related risk added; open question closed.
 - 2026-11-02: M0 complete: `.gitignore` `*data` rule removed, repo-audit `readme.md` written, `in_grasp_py/` skeleton added (1 test passing).
 - 2026-11-02: M1 complete: replay viewer, data/kinematics/objects modules, vendored meshes; 26 tests (FK reproduces recorded reached poses to < 1 µm).
+- 2026-11-02: M2 complete: `ihm` env, vendored ll4ma + kdl_parser + tf/urdf compat, planner shell with the shell fixes, `rr_const`/`rr_cost` variants, IPOPT path. Goal #0 plans to 3.0 mm / 1.5° in 0.26 s; ctest 3/3. SNOPT support is waiting on `scripts/install_ppnf.sh`.
