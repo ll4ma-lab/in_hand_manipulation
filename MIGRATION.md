@@ -17,8 +17,8 @@ is to run it from Python 3 and drive interactive [viser](https://viser.studio) d
 
 | Milestone | Status | Estimate | Notes |
 |---|---|---|---|
-| M0 Bookkeeping | **done** (pending commit) | ½–1 d | Docs, `.gitignore`, repo-audit README, `in_grasp_py/` skeleton |
-| M1 Replay viewer (pure Python) | not started | 1–2 d | Can run in parallel with M2 |
+| M0 Bookkeeping | **done** | ½–1 d | Docs, `.gitignore`, repo-audit README, `in_grasp_py/` skeleton |
+| M1 Replay viewer (pure Python) | **done** | 1–2 d | `python -m in_grasp.viz --replay`; FK reproduces Bala's reached poses to < 1 µm |
 | M2 ROS-free C++ core | not started | 3–5 d | |
 | M3 Python 3 bindings | not started | 2–3 d | |
 | M4 Live viser demo | not started | 3–4 d | |
@@ -100,15 +100,17 @@ in_grasp_py/
     planner.{hpp,cpp}     # Config / Request / Result structs; port of in_grasp_call()
     bindings.cpp          # pybind11
     smoke_main.cpp        # C++ smoke test
-  assets/                 # the ~13 Allegro STLs the URDF needs (copied, see §6)
   src/in_grasp/
+    assets/               # the 12 Allegro meshes allegro.urdf needs (copied, see §6)       [M1]
+    paths.py              # repo / data / URDF / YCB locations (env overrides)              [M1]
+    assets.py             # URDF loading: package:// → assets/, <klampt> strip              [M1]
+    kinematics.py         # HandModel FK, pose conventions, object-follows-thumb rule       [M1]
+    data.py               # goal-pose CSVs, stored reachable_poses trajectories             [M1]
+    objects.py            # benchmark object name → YCB mesh (+ per-object corrections)     [M1]
+    viz/                  # viser apps: replay.py [M1], live planner [M4]
     planner.py            # Python API: dataclasses, presets, two-stage plan helper, solve lock
-    data.py               # goal-pose CSVs, stored reachable_poses trajectories
     metrics.py            # port of in_hand_manipulation_data/scripts/error_api.py
     bench.py              # port of in_grasp_manipulation/scripts/generate_in_grasp.py loop
-    objects.py            # benchmark object name → YCB mesh
-    assets.py             # URDF/mesh resolution (package:// → assets/), <klampt> strip, STL case fix
-    viz/                  # viser app (scene, playback, GUI)
   tests/
 ```
 
@@ -129,23 +131,52 @@ Each milestone lists its tasks and the acceptance criteria that mark it done.
 **Done when:** docs merged on `dev/gepetto`, `.gitignore` fixed, and the skeleton `pytest` passes. It passes under `gepetto_py10` with `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1`, because a broken `dash` plugin in `~/.local` crashes pytest's plugin autoload. The `ihm` env is created in M2.
 
 ### M1 Replay viewer, pure Python, no C++ (1–2 d; parallel with M2)
-- [ ] Add `assets.py`. It loads `allegro.urdf` with yourdfpy:
-  - map `package://ll4ma_robots_description/` → `in_grasp_py/assets/`;
-  - fix the `link_0.0.STL` case mismatch;
-  - strip the `<klampt>` block (line ~733).
-- [ ] Add `data.py`:
-  - parse `in_grasp_manipulation/data/initial_data/goal_poses/*.csv` (columns listed under [Data notes](#data-notes));
-  - read `in_grasp_manipulation/data/trajectories/reachable_poses/<method>/<Obj>_<k>_<idx>` files (space-separated, 16 joint angles per row).
-- [ ] Add `objects.py`: map the 10 benchmark objects to YCB `google_16k` meshes (see §6), with a configurable root via the `IN_GRASP_YCB_ROOT` env var.
-- [ ] Add a viser app in replay mode:
-  - hand rendered in the palm frame;
-  - object at the initial pose;
-  - goal ghost;
-  - goal dropdown;
-  - playback slider and play/stop.
-- [ ] Python FK object trajectory, using the planner's own rule: `obj(t) = thumb_tip(t) · (thumb_tip(0)⁻¹ · obj(0))`.
+- [x] `assets.py` loads `allegro.urdf` with yourdfpy:
+  - maps `package://ll4ma_robots_description/` → `src/in_grasp/assets/ll4ma_robots_description/` (12 meshes, ~1 MB, copied from fpte with `link_0.0.STL` renamed to `.stl`);
+  - strips the `<klampt>` block.
+- [x] `data.py`:
+  - `load_goal_poses()` reads `initial_data/goal_poses/<method>.csv`;
+  - `load_replay_goals()` reads `trajectories/reachable_poses/<method>.csv`, the index of stored trajectories, whose rows match the goal CSV one-to-one (tested for all 4 methods);
+  - `load_joint_trajectory()` reads the trajectory files (100 steps × 16 joints, from the old offline Python planner).
+- [x] `objects.py` maps the 10 benchmark objects to YCB `google_16k` meshes (root: `IN_GRASP_YCB_ROOT`), centred on their bounding box, with a per-object `OBJECT_CORRECTIONS` table (empty for now).
+- [x] `kinematics.py`: `HandModel` (FK in `palm_link`), pose helpers, and `object_trajectory()` using the planner's rule `obj(t) = thumb_tip(t) · thumb_tip(0)⁻¹ · obj(0)`.
+- [x] `viz/replay.py`, a viser app:
+  - hand in the palm frame;
+  - textured object following the thumb;
+  - translucent goal ghost;
+  - object path;
+  - contact-fingertip markers;
+  - method and goal dropdowns;
+  - step slider, play/stop, FPS;
+  - display toggles;
+  - an "Object alignment" folder (sliders that print an `OBJECT_CORRECTIONS` line);
+  - status line.
 
-**Accept:** `python -m in_grasp.viz --replay` shows any of the 100 relaxed-rigidity goals and plays the stored trajectories. A pytest checks that the FK-derived object pose at t=0 equals the CSV initial pose.
+  It reuses fpte's playback, slider-guard and status patterns.
+
+**Accept: done.**
+- `python -m in_grasp.viz --replay` serves and renders. Checked with a headless-Chrome screenshot: hand, apple in grasp, goal ghost, path; goal 00 final error 2.3 mm / 1.6°.
+- 26 tests pass, including a headless viewer smoke test that switches goal and method and steps the slider.
+- The key test is stronger than planned: forward kinematics reproduces the **recorded "reached" poses of all 100 relaxed-rigidity goals to < 1 µm**. That validates the URDF, joint order, palm frame, Euler convention and the object rule.
+
+**Run (until the `ihm` env exists):**
+```bash
+cd in_grasp_py
+PYTHONPATH=src conda run -n gepetto_py10 python -m in_grasp.viz --replay   # http://localhost:8080
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 conda run -n gepetto_py10 python -m pytest -q
+```
+
+**Findings:**
+- **Object meshes vs Bala's object frame:**
+  - With bounding-box centring, the contacting fingertips sit 7–14 mm from the surface for Apple, Banana, Lego, Orange, Plane and Screwdriver (≈ fingertip radius), which looks right.
+  - Fork, Spatula, and to a lesser degree Jello and Tuna, need a rotation correction. Each object has only one recorded grasp, so it can't be fitted automatically.
+  - Tune it with the alignment sliders and paste the result into `OBJECT_CORRECTIONS`.
+- **Data quirks:**
+  - In `relaxed-position`, `Fork_5..9` trajectories start 0.1 rad off the recorded grasp; the viewer flags this.
+  - In `trinkle`, a few "reached" poses differ from FK by up to 4.5 mm.
+- **Environment:**
+  - pandas in `gepetto_py10` is broken (missing `pytz`), so M1 uses only `csv`/numpy/scipy, and pandas was dropped from the package deps.
+  - yourdfpy emits NumPy deprecation warnings (its code, harmless).
 
 ### M2 ROS-free C++ core (3–5 d)
 - [ ] Create a conda env from `environment.yml` (§5) and confirm every package resolves.
@@ -272,7 +303,7 @@ Copy with attribution rather than importing fpte, to avoid coupling.
 | Warm-up pattern | `fpte/web_vis/main.py` `warm_up_curobo` (≈l.1480) |
 | Transform gizmo | `fpte/third_party/curobo/curobo/_src/util/viser_visualizer.py` `add_control_frame` (≈l.167–202) |
 | URDF consistency tests | `fpte/web_vis/tests/test_urdf_visualization_consistency.py` |
-| Allegro meshes | `fpte/curobo_content/robot_assets/ll4ma_robots_description/meshes/allegro/` (copy the ones `allegro.urdf` references into `in_grasp_py/assets/`) |
+| Allegro meshes | `fpte/curobo_content/robot_assets/ll4ma_robots_description/meshes/` → copied (12 files) into `in_grasp_py/src/in_grasp/assets/` |
 | YCB object meshes | `gepetto_solvers/python/gepetto_solvers/core/objects/ycb/ycb_data/google_16k/` |
 
 **Benchmark object → YCB map** (to verify visually in M1):
@@ -358,7 +389,8 @@ These come from the method and stay unless they're explicitly changed.
 - [x] Which SNOPT version, and is a C interface included? **7.4-1.1 source** (`~/Downloads/snopt7.zip`), with a C/C++ interface in `interfaces/`. Still to confirm that it drives upstream ppnf (M5).
 - [ ] Fidelity tolerance for M5: is the proposed ±10% / 2 mm / 0.02 rad acceptable?
 - [ ] Should the demo default to `_rr_const` (live method) or `_rr_cost` (what produced the published benchmark)?
-- [ ] Vendor the Allegro meshes into `in_grasp_py/assets/` (≈ a few MB), or resolve them from an `ll4ma_robots_description` checkout?
+- [x] Vendor the Allegro meshes, or resolve them from an `ll4ma_robots_description` checkout? **Vendored**: 12 files (~1 MB) in `src/in_grasp/assets/`, so they ship with the package.
+- [ ] Per-object mesh corrections for Fork, Spatula, Jello and Tuna: tune by eye in the viewer, or leave them approximate?
 
 ---
 
@@ -367,3 +399,4 @@ These come from the method and stay unless they're explicitly changed.
 - 2026-11-02: Plan created (M0). ROS deferred; architecture, milestones, risks and decisions recorded.
 - 2026-11-02: SNOPT source identified (7.4-1.1, `~/Downloads/snopt7.zip`); M5 build steps and the related risk added; open question closed.
 - 2026-11-02: M0 complete: `.gitignore` `*data` rule removed, repo-audit `readme.md` written, `in_grasp_py/` skeleton added (1 test passing).
+- 2026-11-02: M1 complete: replay viewer, data/kinematics/objects modules, vendored meshes; 26 tests (FK reproduces recorded reached poses to < 1 µm).
