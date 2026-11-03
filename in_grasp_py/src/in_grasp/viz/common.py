@@ -19,8 +19,8 @@ import viser
 from viser.extras import ViserUrdf
 
 from ..assets import load_hand_urdf
-from ..kinematics import JOINT_NAMES, HandModel, matrix_to_wxyz_position, pose6_to_matrix
-from ..objects import correction, load_object_mesh
+from ..kinematics import JOINT_NAMES, HandModel, matrix_to_wxyz_position
+from ..objects import load_object_mesh
 
 GREY, AMBER, GREEN, RED = "#6b7280", "#ca8a04", "#16a34a", "#dc2626"
 TIP_COLOR = (255, 140, 0)
@@ -105,8 +105,10 @@ class HandScene:
             )
 
     # ---------------- scene ----------------
-    def set_object(self, name: str) -> None:
-        """Object and goal-ghost meshes for benchmark object ``name``, with its stored correction."""
+    def set_object(self, name: str, placement: np.ndarray) -> None:
+        """Object and goal-ghost meshes for benchmark object ``name``; ``placement`` is the mesh's
+        pose in the object frame (``objects.mesh_placement``)."""
+        self.set_mesh_offset(placement)
         if self.mesh_name == name:
             return
         for h in self._mesh_handles:
@@ -127,10 +129,9 @@ class HandScene:
                 )
             )
         self.mesh_name = name
-        self.set_mesh_offset(pose6_to_matrix(correction(name)))
 
     def set_mesh_offset(self, T: np.ndarray) -> None:
-        """Mesh pose in the object frame (the per-object correction)."""
+        """Mesh pose in the object frame."""
         set_pose(self.obj_mesh_frame, T)
         set_pose(self.goal_mesh_frame, T)
 

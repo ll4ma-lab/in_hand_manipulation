@@ -24,6 +24,8 @@ is to run it from Python 3 and drive interactive [viser](https://viser.studio) d
 | M4 Live viser demo | **done** | 3–4 d | `python -m in_grasp.viz`: drag the goal, replan in 0.04–0.15 s (warm start / two-stage), animate; 71 tests pass |
 | M5 SNOPT + fidelity check | **done** | 2–4 d | SNOPT 7.5 via ppnf + our C-API shim reproduces all five benchmark methods within tolerance (relaxed-rigidity goal for goal, bit for bit); 0.01 s median solves |
 | M6 Polish | **done** | 1–2 d | Quickstart README, `in-grasp-demo` / `in-grasp-bench`, known limitations, tag `in-grasp-py-v0.1` |
+| M7 Object placement in the viewers | **done** | ~1 d | Per-grasp fit of each YCB mesh in Bala's object frame: contacts on the surface (≤ 0.25 mm), no hand penetration |
+| M8 Finger gaiting | not started | ~2–3 wk | Port the ICRA 2018 gait loop, the 2018 finger relocation (FCL collision) and the contact-target in-grasp step |
 
 Rough total: 2.5–4 weeks for one developer.
 
@@ -176,7 +178,7 @@ PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 conda run -n ihm python -m pytest -q
 **Findings:**
 - **Object meshes vs Bala's object frame:**
   - With bounding-box centring, the contacting fingertips sit 7–14 mm from the surface for Apple, Banana, Lego, Orange, Plane and Screwdriver (≈ fingertip radius), which looks right.
-  - Fork, Spatula, and to a lesser degree Jello and Tuna, need a rotation correction. Each object has only one recorded grasp, so it can't be fitted automatically.
+  - Fork, Spatula, and to a lesser degree Jello and Tuna, need a rotation correction. Each object has only one recorded grasp, so it can't be fitted automatically. *(Corrected in M7: each object has two grasps; M7 fits the placement per grasp.)*
   - Tune it with the alignment sliders and paste the result into `OBJECT_CORRECTIONS`.
 - **Data quirks:**
   - In `relaxed-position`, `Fork_5..9` trajectories start 0.1 rad off the recorded grasp; the viewer flags this.
@@ -381,10 +383,30 @@ conda run -n ihm python -m in_grasp.bench --compare snopt.csv
 - [x] All tests green: pytest 85 passed (with SNOPT), ctest 9/9 (with `IN_GRASP_SNOPT_LIB`). This doc's [Known limitations](#9-known-limitations) is current.
 - [x] Version 0.1.0; tag `in-grasp-py-v0.1` (local, not pushed).
 
+### M7 Object placement in the viewers (~1 d)
+Bala's object frame has no geometry behind it: `T_obj(0) = FK_thumb_tip(q0) · [R_thumb_tip(q0)ᵀ | D]`, i.e. the thumb tip plus D, with the palm's orientation (the initial-pose RPY is ≈0 in every row; checked to 0.0 mm). The object's real orientation in the hand was never stored, and `object_centroids.csv` is a marker → centroid table (`in_grasp_pipeline.py:411-420`). Centring the YCB mesh on that frame (M1) is wrong for long objects: for the spatula the contact fingertips were 80–122 mm from its surface.
+- [x] `sdf.py`: cached signed-distance grids of meshes (distance from dense surface samples, sign from a filled 2 mm voxelisation, so the holed Jello and Tuna scans work; median error 0.01–0.04 mm vs trimesh).
+- [x] `fit_objects.py` (`python -m in_grasp.fit_objects`): per grasp (21: two per object, plus a Fork variant in `relaxed-position.csv` whose middle joint 1 differs by 0.1 rad), least-squares fit of the mesh pose in the object frame: contacting tip spheres (12 mm, `allegro.urdf`) touch the surface, no hand collision primitive penetrates, the mesh centroid weakly near the frame origin; 48 random starts. Results in `src/in_grasp/object_placements.json`.
+- [x] `objects.mesh_placement(name, grasp)` replaces `OBJECT_CORRECTIONS`; both viewers use it, and the replay "Object alignment" sliders edit it (they print a `mesh_pose` for the JSON).
+- [x] Residuals, close-up screenshots of every grasp, tests (`tests/test_objects.py`: every goal of the four sets has a placement; contact ≤ 3 mm, penetration ≤ 2 mm).
+
+**Findings:**
+- All 21 fits: contacting fingertips on the surface within 0.25 mm, no hand collision primitive inside the mesh (0.0 mm). The mesh centroid lands 0–2 mm from Bala's frame origin for Banana, Fork, Screwdriver and Spatula, but 11–45 mm away for Apple, Orange, Jello, Tuna, Lego and Plane: their recorded grasp joints put a fingertip within about a centimetre of D, so the "centroid" can't be there (the joints look like rounded commanded values).
+- Close-ups: the spatula and fork are now pinched at the neck by the fingertips with the blade / handle pointing away (before, the spatula ran through the palm); the plane is YCB's assembled toy airplane (26 cm), held at the fuselage.
+- The placement is a plausible fit, not ground truth: the real object orientation in the hand was never recorded, so rotations that keep the three contacts and avoid the hand are equally valid; the weak centroid prior picks one.
+
+### M8 Finger gaiting (~2–3 wk)
+Port of Bala's regrasp planner (ICRA 2018, *Geometric In-Hand Regrasp Planning: Alternating Optimization of Finger Gaits and In-Grasp Manipulation*), keeping his formulations and collision method (decision log, 2026-11-03):
+- the gait loop `grasp_gaits/python/automated_gait_planner.py` (relocate fingers [0,1,2,3] toward target contacts, contacts = nearest mesh vertex, stop below 1 cm, SVD rigid fit with 0.08 translation scale, in-grasp move, ≤10 iterations);
+- finger relocation as his hardware-tested 2018 trajectory problem (`git show 15c9c78:finger_relocation/src/problem/finger_gait.cpp`, shell `fg_server.cpp`) with its FCL collision (`fcl_ccheck::handEnv` from `in_hand_collision_lib@15c9c78`: URDF link primitives vs an octree of the object);
+- the contact-target in-grasp step (`in_grasp_manipulation/python/in_grasp_sd_server.py` + `cost_relaxed_rigid_gait.py`: target contacts pulled into the fingers' reachable workspaces, relaxed rigidity).
+
+Checkpoints: G0 ground truth (his 20 usable recorded runs `grasp_gaits/python/svd_r_*.p`, frames, collision-wrapper sources), G1 FCL collision layer, G2 finger relocation, G3 contact-target in-grasp, G4 gait loop, G5 viewer (`in-grasp-demo --gait`), G6 validation against his runs.
+
 ### Future work
 Tracked here; not scheduled.
 - **F1 ROS Noetic node** wrapping the `in_grasp` core library, keeping `InGraspManipulation.srv`. Then **F2 Humble**. See [docs/ROS_MIGRATION_TODO.md](docs/ROS_MIGRATION_TODO.md).
-- **F3 Finger relocation.** `finger_relocation/src/problem/finger_gait.cpp` has compile errors at HEAD (undeclared `dist_thresh`/`obj_pose_err`, a stray `)`), and its sparsity work is unfinished. Port it with the same shell/binding pattern once it's fixed.
+- **F3 Finger relocation.** *(Now M8.)* `finger_relocation/src/problem/finger_gait.cpp` has compile errors at HEAD (undeclared `dist_thresh`/`obj_pose_err`, a stray `)`), and its sparsity work is unfinished. Port it with the same shell/binding pattern once it's fixed.
 - **F4 Collision checking.** It's a no-op today (`collision_constraints.cpp` stubs). One option is fpte's cuRobo sphere checker.
 - **F5 Legacy cleanup.** Remove or archive `grasp_gaits/`, `old/` and `src/**/old/`, and dedupe the `in_grasp_manipulation/data/` copy (see [Data notes](#data-notes)).
 - **F6 Hardware controllers** (`in_hand_controllers`): needs Allegro + BioTac, plus the TacNet force model, which hasn't been found.
@@ -458,7 +480,7 @@ Everything else (≈200 Python 2 files) stays untouched as legacy.
 ## 7. Data notes
 
 - **Goal-pose CSVs:** `in_grasp_manipulation/data/initial_data/goal_poses/{relaxed-rigidity,relaxed-position,relaxed-position-orientation,trinkle}.csv`. Each has 100 rows (10 objects × 10).
-  - Columns: `0` name, `1` unused "x,y,z" offset, `2` 16 grasp joint angles, `3` fingers (e.g. `0,1,3`), `4–9` initial object pose (xyz rpy, palm frame), `10–15` desired pose, `16–21` probably a previously reached pose (unverified).
+  - Columns: `0` name, `1` "x,y,z" offset D (thumb_tip → object frame, in the thumb_tip frame; from an ArUco marker plus a hand-measured "centroid"; shared by an object's two grasps — not unused, as first recorded), `2` 16 grasp joint angles, `3` fingers (e.g. `0,1,3`), `4–9` initial object pose (xyz rpy, palm frame), `10–15` desired pose, `16–21` probably a previously reached pose (unverified).
   - `random_relaxed-rigidity.csv` and `2f_4f_relaxed-rigidity.csv` use a different 17-column layout.
 - **Duplicate tree.** `in_grasp_manipulation/data/` (1,512 files) duplicates `in_hand_manipulation_data/data/in_grasp_manipulation/`: 1,510 files are identical in content and 2 are extra. The port treats **`in_grasp_manipulation/data/`** as canonical.
 - **Missing upstream LFS blobs:** `relaxed_rigidity*.p` (in both data trees) and `in_grasp_manipulation/python/rss_data.hdf5` were never uploaded. They're not needed on this path.
@@ -494,7 +516,7 @@ Everything else (≈200 Python 2 files) stays untouched as legacy.
 - **IPOPT is a stand-in, SNOPT is the reference.** IPOPT solves the methods' squared inequalities shifted by 0.99·c_tol (M2). It matches Bala's medians on the three relaxed methods but not goal for goal, does worse on the ik-rigid / point-contact baselines, and often reports non-success statuses on `rr_cost` for plans that are fine (M3, M5).
 - **SNOPT 7.5 goes through our shim** (`cpp/snopt_shim/`), because its bundled C interface doesn't match pagmo_plugins_nonfree's. A SNOPT ≥ 7.6 install with `snopt-interface` should work directly (`snopt_minor_version` 6, or 7 for 7.7), but that path is untested.
 - **`rr_const` under SNOPT needs the inequality shift** (on by default for it); unshifted, SNOPT stops at the start point (M5). Bala's benchmark used `rr_cost`, which SNOPT solves unshifted.
-- **Object meshes are approximate.** The YCB meshes are centred on their bounding box; Fork, Spatula, and to a lesser degree Jello and Tuna, need rotation corrections that haven't been tuned (`objects.OBJECT_CORRECTIONS` is empty). Visual only: planning never uses the meshes.
+- **Object placement is fitted, not recorded.** Bala's object frame has no geometry (thumb tip plus an ArUco offset, palm orientation), so `fit_objects` fits each YCB mesh per grasp: contacts on the surface, no hand penetration (M7). The orientation about the contacts is a plausible choice, not the real one. Visual only: planning never uses the meshes.
 - **One solve at a time per process** (a global lock): SNOPT and MUMPS keep global state.
 - **The demo listens on all interfaces** (`--host 0.0.0.0`) with no authentication; use `--host 127.0.0.1` to keep it local.
 - The vendored `robotKDL` throws a bare `int` on a bad URDF; `Planner` in Python checks the path first, C++ callers see `std::terminate` unless they catch `...`.
@@ -521,6 +543,8 @@ Everything else (≈200 Python 2 files) stays untouched as legacy.
 | 2026-11-03 | `install_ppnf.sh` patches `Boost::system` out of ppnf's link interface | Boost ≥ 1.89 has no such target; Boost.System is header-only |
 | 2026-11-03 | Our own shim (`libsnopt7_c_ppnf.so`) provides ppnf's SNOPT C API on SNOPT 7.5 | 7.5's bundled interface has a different `snProblem` and no `solveA`; the shim needs no further downloads and reproduces Bala's results |
 | 2026-11-03 | `shift_inequalities` defaults: IPOPT always; SNOPT only for `rr_const` | `rr_const` stalls under SNOPT without it; the benchmark methods reproduce Bala unshifted |
+| 2026-11-03 | Object meshes are placed by a per-grasp fit (`object_placements.json`), not bbox centring | Bala's frame has no geometry; the fit puts the contacting tips on the surface without hand penetration (M7) |
+| 2026-11-03 | M8 keeps Bala's methods: FCL collision as in his 2018 relocation, his contact-target in-grasp step, his gait loop with trajectory relocation | User: "move his method into our modern code base, not change it" |
 | 2026-11-03 | `IN_GRASP_SNOPT_LIB` defaults to `~/.local/opt/snopt7/lib/libsnopt7_c_ppnf.so` when present | Where `build_snopt.sh` installs it; SNOPT works in the demo and bench without extra setup |
 | 2026-11-02 | viser in-process (no middleware) | Purely kinematic, single process, simplest |
 | 2026-11-02 | Vendor ROS-stripped minimal copies of `ll4ma_kdl` / `ll4ma_opt_utils` pieces, recording upstream commits | Their catkin packaging can't be used without ROS; only ~5 files needed |
@@ -560,3 +584,4 @@ Everything else (≈200 Python 2 files) stays untouched as legacy.
 - 2026-11-03: M5 tolerance accepted. `install_ppnf.sh` fixed for Boost 1.90 (no `Boost::system` target); CMake finds the Boost components ppnf's exported targets need.
 - 2026-11-03: M5 complete: ppnf installed (Boost fix); SNOPT C-API shim for ppnf on SNOPT 7.5; SNOPT reproduces all five benchmark methods within tolerance (relaxed-rigidity bit for bit, goal for goal) at 0.01 s median; `shift_inequalities` makes `rr_const` work under SNOPT; extra solver options; SNOPT ctest + 4 tests (85 total).
 - 2026-11-03: M6 complete: README reorganised around a quickstart, console scripts `in-grasp-demo` / `in-grasp-bench`, known limitations brought up to date, version 0.1.0, tag `in-grasp-py-v0.1`. All milestones done; future work is listed in §4.
+- 2026-11-03: M7 complete: per-grasp mesh placement fit (`sdf.py`, `fit_objects.py`, `object_placements.json`, 21 grasps, contacts ≤ 0.25 mm, no penetration); viewers use it; corrected the notes on CSV column 1 (offset D) and grasps per object. M8 (finger gaiting) planned.

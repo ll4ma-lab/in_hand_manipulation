@@ -16,8 +16,8 @@ import numpy as np
 import viser
 
 from ..data import REPLAY_METHODS, Goal, load_joint_trajectory, load_replay_goals
-from ..kinematics import pose6_to_matrix, pose_error
-from ..objects import correction
+from ..kinematics import matrix_to_pose6, pose6_to_matrix, pose_error
+from ..objects import mesh_placement
 from .common import AMBER, GREEN, RED, HandScene, Player, set_pose
 
 
@@ -48,43 +48,44 @@ def run_replay(
     scene.add_display_folder()
     with server.gui.add_folder("Object alignment", expand_by_default=False):
         gui_corr = [
-            server.gui.add_slider(label, min=-60.0, max=60.0, step=0.5, initial_value=0.0)
+            server.gui.add_slider(label, min=-250.0, max=250.0, step=0.5, initial_value=0.0)
             for label in ("x (mm)", "y (mm)", "z (mm)")
         ] + [
             server.gui.add_slider(label, min=-180.0, max=180.0, step=1.0, initial_value=0.0)
             for label in ("roll (deg)", "pitch (deg)", "yaw (deg)")
         ]
         gui_corr_text = server.gui.add_markdown("")
-        gui_corr_reset = server.gui.add_button("Reset to stored correction")
+        gui_corr_reset = server.gui.add_button("Reset to fitted placement")
     scene.add_status()
 
     # ---------------- object alignment ----------------
-    def correction_from_gui() -> np.ndarray:
+    # The sliders show the mesh's pose in the object frame, starting from the fitted placement
+    # (objects.mesh_placement); adjusted values print as an object_placements.json entry.
+    def placement_from_gui() -> np.ndarray:
         v = np.array([s.value for s in gui_corr], dtype=float)
         return np.concatenate([v[:3] * 1e-3, np.radians(v[3:])])
 
-    def apply_correction() -> None:
-        c = correction_from_gui()
+    def apply_placement() -> None:
+        c = placement_from_gui()
         scene.set_mesh_offset(pose6_to_matrix(c))
-        name = scene.mesh_name or "?"
         gui_corr_text.content = (
-            "Paste into `OBJECT_CORRECTIONS` (objects.py):\n\n"
-            f"`\"{name}\": np.array([{', '.join(f'{x:.4f}' for x in c)}]),`"
+            "`mesh_pose` for `object_placements.json`:\n\n"
+            f"`[{', '.join(f'{x:.6f}' for x in c)}]`"
         )
 
-    def load_correction_into_gui(name: str) -> None:
-        c = correction(name)
-        vals = np.concatenate([c[:3] * 1e3, np.degrees(c[3:])])
-        for s, v in zip(gui_corr, vals):
+    def load_placement_into_gui(goal: Goal) -> None:
+        c = matrix_to_pose6(mesh_placement(goal.name, goal.grasp))
+        for s, v in zip(gui_corr, np.concatenate([c[:3] * 1e3, np.degrees(c[3:])])):
             s.value = float(v)
-        apply_correction()
+        apply_placement()
 
     for s in gui_corr:
-        s.on_update(lambda _: apply_correction())
+        s.on_update(lambda _: apply_placement())
 
     @gui_corr_reset.on_click
     def _(_) -> None:
-        load_correction_into_gui(scene.mesh_name or "")
+        if state["goal"] is not None:
+            load_placement_into_gui(state["goal"])
 
     # ---------------- scene updates ----------------
     def select_goal(goal: Goal) -> None:
@@ -102,9 +103,8 @@ def run_replay(
         with lock:
             state.update(goal=goal, q=q, T_obj=T_obj, tip_pos=tip_pos)
 
-        if scene.mesh_name != goal.name:
-            scene.set_object(goal.name)
-            load_correction_into_gui(goal.name)
+        scene.set_object(goal.name, mesh_placement(goal.name, goal.grasp))
+        load_placement_into_gui(goal)
         T_des = pose6_to_matrix(goal.desired_pose)
         set_pose(scene.goal_frame, T_des)
         scene.set_fingers(goal.fingers)
@@ -151,6 +151,7 @@ def run_replay(
     if not block:
         return SimpleNamespace(
             server=server,
+            scene=scene,
             state=state,
             gui=SimpleNamespace(
                 method=gui_method, goal=gui_goal, step=player.gui_step, info=gui_info, status=scene.gui_status

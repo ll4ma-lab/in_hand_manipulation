@@ -25,6 +25,7 @@ import viser
 
 from ..data import Goal, load_goal_poses
 from ..kinematics import THUMB, pose6_to_matrix, pose_error, wxyz_position_to_matrix
+from ..objects import mesh_placement
 from ..paths import snopt_library
 from ..planner import PRESETS, Planner, Request, Result, SolverOptions, available_variants, plan_two_stage
 from .common import AMBER, GREEN, RED, HandScene, Player, set_pose
@@ -270,7 +271,7 @@ def run_live(
         with lock:
             state.update(goal=goal, outcome=None)
         player.set_length(0)
-        scene.set_object(goal.name)
+        scene.set_object(goal.name, mesh_placement(goal.name, goal.grasp))
         scene.clear_path()
         for f, cb in enumerate(gui_fingers):
             cb.value = f in goal.fingers

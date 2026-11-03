@@ -108,7 +108,7 @@ Then reinstall the package; CMake prints `SNOPT support ON`. `SolverOptions(solv
 conda run -n ihm in-grasp-demo --replay   # options: --method {relaxed-rigidity,relaxed-position,relaxed-position-orientation,trinkle}
 ```
 
-This steps through Bala's stored benchmark trajectories, which came from his older offline Python planner. It shows the Allegro hand, the object following the thumb, a translucent ghost at the desired pose, and the object's path. It's pure Python and works without the C++ build (`PYTHONPATH=src python -m in_grasp.viz --replay` from `in_grasp_py/`). The "Object alignment" folder helps tune the per-object mesh corrections (`objects.py`).
+This steps through Bala's stored benchmark trajectories, which came from his older offline Python planner. It shows the Allegro hand, the object following the thumb, a translucent ghost at the desired pose, and the object's path. It's pure Python and works without the C++ build (`PYTHONPATH=src python -m in_grasp.viz --replay` from `in_grasp_py/`). Object meshes are placed with fitted per-grasp poses (`object_placements.json`, from `python -m in_grasp.fit_objects`: contacting fingertips on the surface, no hand penetration). The "Object alignment" folder shows and adjusts the placement.
 
 Object meshes come from YCB `google_16k`. The default location is this workspace's `gepetto_solvers` checkout; set `IN_GRASP_YCB_ROOT` to point elsewhere. If a mesh is missing, only the object's axes are shown.
 
@@ -140,11 +140,12 @@ With `IN_GRASP_SNOPT_LIB` set when CMake configures, ctest also runs the smoke t
 | `src/in_grasp/bench.py`, `metrics.py` | the benchmark runner and its error metrics (port of `error_api.py`) |
 | `src/in_grasp/kinematics.py` | `HandModel` FK in `palm_link`, pose conventions, the planner's object-follows-thumb rule |
 | `src/in_grasp/data.py`, `objects.py`, `assets.py`, `paths.py` | benchmark CSVs and trajectories, YCB meshes, the URDF with vendored meshes, file locations |
+| `src/in_grasp/fit_objects.py`, `sdf.py`, `object_placements.json` | per-grasp fit of each YCB mesh's pose in Bala's object frame, signed-distance grids, the fitted poses |
 | `src/in_grasp/_<variant>` | extension modules (built from `cpp/`) |
 | `cpp/` | planner shell, bindings, smoke test, vendored ll4ma pieces, SNOPT shim |
 | `scripts/` | `install_ppnf.sh` (SNOPT plugin), `build_snopt.sh` (SNOPT, outside the repo) |
 | `results/` | benchmark results |
-| `tests/` | pytest suite (85 tests; SNOPT ones skip without SNOPT) |
+| `tests/` | pytest suite (91 tests; SNOPT ones skip without SNOPT) |
 
 ## Known issues
 
