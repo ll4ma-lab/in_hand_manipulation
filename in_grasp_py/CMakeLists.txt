@@ -36,6 +36,8 @@ find_package(Boost CONFIG REQUIRED)  # BoostConfig.cmake (CMake removed FindBoos
 
 # SNOPT goes through pagmo_plugins_nonfree, which loads libsnopt7_c at runtime.
 # Without the plugin the planner still builds, with IPOPT only.
+# ppnf's exported targets link Boost::filesystem and Boost::serialization without looking them up.
+find_package(Boost CONFIG QUIET COMPONENTS filesystem serialization)
 find_package(pagmo_plugins_nonfree QUIET)
 if(pagmo_plugins_nonfree_FOUND)
   message(STATUS "in_grasp: SNOPT support ON (pagmo_plugins_nonfree ${pagmo_plugins_nonfree_VERSION})")

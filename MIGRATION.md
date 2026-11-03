@@ -322,7 +322,7 @@ SNOPT source: `/home/joe/Downloads/snopt7.zip`. The built library's banner reads
 - [x] Build the Fortran library and the C interface with the env's gfortran 15 into `~/.local/opt/snopt7`: `in_grasp_py/scripts/build_snopt.sh` (`./configure --with-c`, `make`, `make c`, `make install`; Fortran flags `-fallow-argument-mismatch -std=legacy` for GCC ≥ 10).
   - SNOPT's makefiles link `libsnopt7_c.so` without a dependency on `libsnopt7.so`, so it can't be loaded on its own; the script relinks it against `libsnopt7` (RPATH to the prefix and the env).
   - SNOPT 7.5's bundled C interface (`interfaces/src/snopt_cwrap.c`) exports `snInit`, `setIntParameter`/`setRealParameter`, `solveB`, `solveC`, `deleteSNOPT` …, but **no `solveA`** (the SNOPTA entry point; only the Fortran-bound `f_snopta`). `solveA` comes from the separate `snopt-interface` project, which is what Bala built (`balakumar-s/snopt-interface@ll4ma_pkgs`).
-- [ ] Install ppnf into the env: `conda activate ihm && bash in_grasp_py/scripts/install_ppnf.sh` (clones and builds `esa/pagmo_plugins_nonfree@687a453`, v0.27 plus build fixes; auto mode can't fetch it, so the user runs it). Then `pip install --no-build-isolation -e in_grasp_py`; CMake prints `SNOPT support ON`.
+- [ ] Install ppnf into the env: `conda activate ihm && bash in_grasp_py/scripts/install_ppnf.sh` (clones and builds `esa/pagmo_plugins_nonfree@687a453`, v0.27 plus build fixes; auto mode can't fetch it, so the user runs it). The first run failed: ppnf links `Boost::system`, which Boost ≥ 1.89 no longer provides (Boost.System is header-only), so the script now removes it from ppnf's `CMakeLists.txt`; ppnf's exported targets also expect the consumer to have found `Boost::filesystem` / `Boost::serialization`, which `in_grasp_py/CMakeLists.txt` now does. Then `pip install --no-build-isolation -e in_grasp_py`; CMake prints `SNOPT support ON`.
 - [ ] Check which C API ppnf loads for `minor_version` ≤ 6 (its installed headers show the function list and the `snProblem` layout). If it needs `solveA`, either build `libsnopt7_c` from `snopt-interface` (Bala's fork) against `~/.local/opt/snopt7/lib/libsnopt7.so`, or add a small `solveA` shim over `f_snopta`. `SolverOptions.snopt_minor_version` now defaults to 5.
 - [x] Toy check: SNOPT's `interfaces/cexamples/toyB` and `toyC`, built against `~/.local/opt/snopt7`, end with `EXIT 0 -- finished successfully`, `INFO 1 -- optimality conditions satisfied`. A pagmo + ppnf toy problem is still to do.
 - [ ] `solver="snopt"` end-to-end (`in_grasp_smoke_rr_const <urdf> snopt $IN_GRASP_SNOPT_LIB`). The shell sets "Major iterations limit" with `set_integer_option` (decision log); check that SNOPT accepts "Time limit" (only set when `time_limit > 0`).
@@ -331,7 +331,7 @@ SNOPT source: `/home/joe/Downloads/snopt7.zip`. The built library's banner reads
 - [x] `bench.py` (`python -m in_grasp.bench`): 100 goals × the five benchmark methods (method → variant + preset in its `METHODS`), records Bala's columns, `--compare` prints a markdown table against `in_grasp_bih`.
 - [x] IPOPT results recorded below. [ ] SNOPT results (after ppnf).
 
-**Accept:** success rate and median P_err/O_err per method fall within the agreed tolerance of `in_grasp_bih`. Proposed tolerance (implemented in `bench.py`, still to be confirmed): medians within ±10% or ≤2 mm / ≤0.02 (O_err units) absolute, whichever is looser; success rate (P_err < 1 cm) within 10 points. With the demo time limit, the `_rr_const` median solve is ≤0.5 s (IPOPT: 0.14 s, M3).
+**Accept:** success rate and median P_err/O_err per method fall within the agreed tolerance of `in_grasp_bih`. Tolerance (implemented in `bench.py`, accepted 2026-11-03): medians within ±10% or ≤2 mm / ≤0.02 (O_err units) absolute, whichever is looser; success rate (P_err < 1 cm) within 10 points. With the demo time limit, the `_rr_const` median solve is ≤0.5 s (IPOPT: 0.14 s, M3).
 
 **Run:**
 ```bash
@@ -488,6 +488,8 @@ These come from the method and stay unless they're explicitly changed.
 | 2026-11-03 | The benchmark baselines `ik_rigid` and `point_contact` are built as variants | Needed for the full benchmark comparison; their sources compile unmodified |
 | 2026-11-03 | SNOPT is built by `scripts/build_snopt.sh` into `~/.local/opt/snopt7` with the env's compilers; `libsnopt7_c` is relinked against `libsnopt7` | Same libgfortran as IPOPT/MUMPS in-process; SNOPT's makefiles leave `libsnopt7_c` without its dependency |
 | 2026-11-03 | The IPOPT benchmark results are kept in `in_grasp_py/results/` | Baseline for the SNOPT comparison without a 15-minute rerun |
+| 2026-11-03 | M5 fidelity tolerance: medians within ±10% or 2 mm / 0.02 (O_err), success rate within 10 points | Accepted by the user |
+| 2026-11-03 | `install_ppnf.sh` patches `Boost::system` out of ppnf's link interface | Boost ≥ 1.89 has no such target; Boost.System is header-only |
 | 2026-11-02 | viser in-process (no middleware) | Purely kinematic, single process, simplest |
 | 2026-11-02 | Vendor ROS-stripped minimal copies of `ll4ma_kdl` / `ll4ma_opt_utils` pieces, recording upstream commits | Their catkin packaging can't be used without ROS; only ~5 files needed |
 | 2026-11-02 | Method `.cpp` files compiled unmodified from their original location | Single source of truth; fidelity |
@@ -506,7 +508,7 @@ These come from the method and stay unless they're explicitly changed.
 ## 11. Open questions
 
 - [x] Which SNOPT version, and is a C interface included? **7.5-1.4 source** (`~/Downloads/snopt7.zip`; first recorded as 7.4-1.1), with a C/C++ interface in `interfaces/` that has no `solveA`. Still to confirm what upstream ppnf needs (M5).
-- [ ] Fidelity tolerance for M5: is the proposed ±10% / 2 mm / 0.02 acceptable? (`O_err` is a quaternion distance, not radians.) With IPOPT, the relaxed methods pass it; the baselines don't.
+- [x] Fidelity tolerance for M5: is the proposed ±10% / 2 mm / 0.02 acceptable? **Yes** (user, 2026-11-03). (`O_err` is a quaternion distance, not radians.) With IPOPT, the relaxed methods pass it; the baselines don't.
 - [ ] Should the demo default to `_rr_const` (live method) or `_rr_cost` (what produced the published benchmark)? With IPOPT, `rr_const` is faster and always reports success (M3 findings). The demo defaults to `rr_const`; `--variant rr_cost` or the Variant dropdown switches.
 - [x] Vendor the Allegro meshes, or resolve them from an `ll4ma_robots_description` checkout? **Vendored**: 12 files (~1 MB) in `src/in_grasp/assets/`, so they ship with the package.
 - [ ] Per-object mesh corrections for Fork, Spatula, Jello and Tuna: tune by eye in the viewer, or leave them approximate?
@@ -523,3 +525,4 @@ These come from the method and stay unless they're explicitly changed.
 - 2026-11-02: M3 complete: pybind11 extensions per variant, `in_grasp.planner` API (dataclasses, presets, `plan_two_stage`, solve lock), MUMPS pinned to one thread (2× faster, deterministic), 33 new tests (59 total). IPOPT + `rr_const` plans all 100 benchmark goals (median 0.8 mm, 0.14 s).
 - 2026-11-03: M4 complete: live viser demo (`python -m in_grasp.viz`): goal gizmo, latest-wins planning with warm start, animation, planner controls, result panel; scene/playback shared with the replay viewer; `Result.status_text`; 12 new tests (71 total).
 - 2026-11-03: M5 in progress: SNOPT source is 7.5-1.4 (not 7.4-1.1); built outside the repo by `scripts/build_snopt.sh`, toy problems solve. `metrics.py` (reproduces Bala's distances exactly), `bench.py`, `ik_rigid`/`point_contact` variants. IPOPT matches Bala's relaxed-rigidity results within the proposed tolerance; the baselines don't. SNOPT runs wait on ppnf.
+- 2026-11-03: M5 tolerance accepted. `install_ppnf.sh` fixed for Boost 1.90 (no `Boost::system` target); CMake finds the Boost components ppnf's exported targets need.
