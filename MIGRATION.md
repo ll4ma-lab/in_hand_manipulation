@@ -448,6 +448,14 @@ His gait-time in-grasp solver (`in_grasp_manipulation/python/in_grasp_sd_server.
 - His light rigidity weights let the fingers slide relative to the thumb by up to ~20 mm (finger–thumb distance) while the object moves; that is his weighting, kept.
 - Building the four workspace grids (4 mm, 12 cm margin) takes ~50 s once; they are cached.
 
+**G4 Gait loop: implemented, convergence open (2026-11-03).**
+- [x] `gait.py` (`GaitPlanner`, `GaitPlan`): port of `automated_gait_planner.py`'s loop: relocate fingers in a given order (his runs: [0,1,2,3], sugar_box [3,2,1,0]) toward their targets (G2), contacts = the mesh vertex nearest each fingertip (reproduces his recorded contacts exactly), stop when all are within 1 cm, otherwise the in-grasp step (G3) on fingers [0,1,2,3] (his `f_index`), targets carried with the object, at most 10 iterations. His `rigid_transform` desired pose is not computed: his in-grasp server ignored it.
+- Tests (`tests/test_gait.py`): one iteration's mechanics (segments chain, a relocation moves one finger and not the object, contacts).
+- **Does not converge yet** on his banana run 0 (his: 6 iterations, 85 s, final [0.1, 0.0, 2.3, 5.3] mm):
+  - with his 2018 trajectory relocation (T = 10): 3 iterations in 548 s, errors [23.2, 38.0, 33.4, 9.3] mm; relocations take up to 241 s and often end infeasible (SNOPT INFO 41 / 3) under his non-smooth collision constraints;
+  - with single-configuration relocation (T = 1, as his recorded runs effectively used): fast, but stalls at [6.2, 26.3, 29.4, 7.9] mm from iteration 2: the in-grasp step stops moving the object (INFO 41 in 0.02 s) once every target is inside its finger's workspace mesh, a coarse envelope, while the fingers still can't reach the targets on the object's surface. His original step kept moving the object (semi-randomly, see G3) and his runs converged 12/20.
+- Asked the user how the in-grasp step should drive convergence.
+
 ### Future work
 Tracked here; not scheduled.
 - **F1 ROS Noetic node** wrapping the `in_grasp` core library, keeping `InGraspManipulation.srv`. Then **F2 Humble**. See [docs/ROS_MIGRATION_TODO.md](docs/ROS_MIGRATION_TODO.md).
