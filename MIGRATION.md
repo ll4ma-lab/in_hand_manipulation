@@ -9,7 +9,7 @@ is to run it from Python 3 and drive interactive [viser](https://viser.studio) d
 
 - **Branch:** `dev/gepetto` is the integration branch. Use one feature branch per milestone (`dev/gepetto-m1-replay`, ...).
 - **Owner:** joe liechty
-- **Last updated:** 2026-11-02
+- **Last updated:** 2026-11-03
 
 ---
 
@@ -20,7 +20,7 @@ is to run it from Python 3 and drive interactive [viser](https://viser.studio) d
 | M0 Bookkeeping | **done** | ½–1 d | Docs, `.gitignore`, repo-audit README, `in_grasp_py/` skeleton |
 | M1 Replay viewer (pure Python) | **done** | 1–2 d | `python -m in_grasp.viz --replay`; FK reproduces Bala's reached poses to < 1 µm |
 | M2 ROS-free C++ core | **done** | 3–5 d | ROS-free build, `rr_const`/`rr_cost`; IPOPT plans goal #0 to 3.0 mm / 1.5° in 0.26 s; ctest 3/3 |
-| M3 Python 3 bindings | not started | 2–3 d | |
+| M3 Python 3 bindings | **done** | 2–3 d | `from in_grasp import Planner`; IPOPT plans all 100 benchmark goals (`rr_const`, median 0.14 s); 59 tests pass |
 | M4 Live viser demo | not started | 3–4 d | |
 | M5 SNOPT + fidelity check | not started | 2–4 d | SNOPT 7.4-1.1 source available (`~/Downloads/snopt7.zip`), not built |
 | M6 Polish | not started | 1–2 d | |
@@ -90,7 +90,7 @@ Key properties:
 in_grasp_py/
   pyproject.toml          # scikit-build-core + pybind11; dist name "in-grasp", import name "in_grasp"
   environment.yml         # conda-forge env (see §5)
-  CMakeLists.txt          # add_variant(<name> <method .cpp>) → one library (M3: extension) per variant   [M2]
+  CMakeLists.txt          # add_variant(<name> <method .cpp>) → one library + extension per variant  [M2, M3]
   scripts/install_ppnf.sh # builds pagmo_plugins_nonfree into the env (SNOPT plugin)                      [M2]
   cpp/
     third_party/ll4ma/    # vendored minimal copies, ROS removed; provenance + changes in its README      [M2]
@@ -103,7 +103,7 @@ in_grasp_py/
     planner.{hpp,cpp}     # Config / Request / SolverOptions / Result; port of in_grasp_call()        [M2]
     smoke_main.cpp        # C++ smoke test (in_grasp_smoke_<variant>)                                 [M2]
     tests/check_no_ros_headers.cmake                                                                  [M2]
-    bindings.cpp          # pybind11                                                                  [M3]
+    bindings.cpp          # pybind11 module in_grasp._<variant> (compiled once per variant)           [M3]
   src/in_grasp/
     assets/               # the 12 Allegro meshes allegro.urdf needs (copied, see §6)       [M1]
     paths.py              # repo / data / URDF / YCB locations (env overrides)              [M1]
@@ -112,7 +112,7 @@ in_grasp_py/
     data.py               # goal-pose CSVs, stored reachable_poses trajectories             [M1]
     objects.py            # benchmark object name → YCB mesh (+ per-object corrections)     [M1]
     viz/                  # viser apps: replay.py [M1], live planner [M4]
-    planner.py            # Python API: dataclasses, presets, two-stage plan helper, solve lock
+    planner.py            # Python API: dataclasses, presets, two-stage plan helper, solve lock  [M3]
     metrics.py            # port of in_hand_manipulation_data/scripts/error_api.py
     bench.py              # port of in_grasp_manipulation/scripts/generate_in_grasp.py loop
   tests/
@@ -238,23 +238,52 @@ conda run -n ihm build/in_grasp_smoke_rr_const      # [urdf] [ipopt|snopt] [libs
 - IPOPT's default `tol` (1e-8) hit the 500-iteration cap at T=10 (6.3 s). `tol=1e-4`, matching the server's SNOPT "Major optimality tolerance", converges in about 0.2 s with the same result.
 - **Seed clamping:** when the stage-1 solution sits exactly on a joint limit, the server's seed interpolation `j0 + (final − j0)·1.0` overshoots it by one ulp. SNOPT projects the start point onto the bounds itself; pagmo's IPOPT throws. The shell clamps, which leaves SNOPT unaffected.
 - **Toolchain:** conda-forge gave pagmo 2.20 (with IPOPT and NLopt), IPOPT 3.14.19, orocos-kdl 1.5, urdfdom 6, Eigen 5.0.1, Boost 1.90 and GCC 15. Bala's C++11 sources compiled unmodified as C++17. The only warnings are the empty virtual stubs, which are never called.
-- urdfdom warns `link 'allegro_mount' material 'color_j7' undefined` when loading `allegro.urdf`. It's harmless.
+- urdfdom warns `link 'allegro_mount' material 'color_j7' undefined` when loading `allegro.urdf`. It's harmless (silenced since M3).
+- The timings above were measured with MUMPS on all cores; M3 runs it on one thread, which is about 2× faster (M3 findings).
 
 ### M3 Python 3 bindings (2–3 d)
-- [ ] pybind11 bindings exposing `Planner(config, variant="rr_const").plan(request) -> Result`, with NumPy arrays in and out.
-- [ ] Python API in `planner.py`:
-  - dataclasses;
-  - weight presets from `generate_in_grasp.py:181-187` (`rr`, `rpo`, `rp`, `pc`, `ik`; order `[wo, wr, wd, wi, vel_lim]`; on `rr_cost`, `wi` means waypoint tracking);
-  - `plan_two_stage()` mirroring the benchmark (T=1 IK-like solve, then T=10 seeded with `final_joints`);
-  - a global solve lock.
-- [ ] Tests:
-  - request validation;
-  - C++ FK == Python FK (1e-6);
-  - `obj_traj` == thumb-FK rule;
-  - identical results before and after the finger-index fix for `[0,1,3]` and `[0,1,2,3]`;
-  - IPOPT solve on 5 goals succeeds.
+- [x] pybind11 bindings (`in_grasp_py/cpp/bindings.cpp`), compiled once per variant into `in_grasp._rr_const` and `in_grasp._rr_cost`:
+  - the C++ `Config` / `Request` / `SolverOptions` / `Result` / `Planner` are bound `py::module_local()`, because both modules bind the same C++ types;
+  - `plan()` releases the GIL while solving;
+  - built with hidden symbol visibility, so the two variants' identically named classes stay inside their own module (only `PyInit_*` is exported).
+- [x] Python API in `src/in_grasp/planner.py`, exported from `in_grasp`:
+  - dataclasses `Config`, `Request` (with `Request.from_goal(goal)` for benchmark rows), `SolverOptions` (`snopt_library` defaults to `$IN_GRASP_SNOPT_LIB`) and a frozen `Result` (NumPy arrays: `joint_traj` (T+1, 16), `obj_traj` (T+1, 4, 4));
+  - `Planner(config=None, variant="rr_const")` with `plan()`, `validate()`, `fingertip_pose()`, joint limits and `has_snopt`;
+  - weight presets `PRESETS` from `generate_in_grasp.py:182-186` (`rr`, `rpo`, `rp`, `pc`, `ik`; order `[wo, wr, wd, wi, vel_lim]`; on `rr_cost`, `wi` means waypoint tracking);
+  - `plan_two_stage()` mirrors the benchmark (`generate_in_grasp.py:110-116`): a T=1 solve with `wi=0` and velocity limit 10.5, then the request seeded with its final joints. It returns `(first, second)`;
+  - a process-wide solve lock (`_SOLVE_LOCK`), which also guards `fingertip_pose` because the KDL solvers are shared.
+- [x] `Request.legacy_finger_offsets` (C++ and Python) restores the original server's offset layout, so the finger-index fix can be regression-tested.
+- [x] Tests (`tests/test_planner.py`, 33 tests; skipped if the extensions aren't built):
+  - request validation: 12 bad requests raise `ValueError` from both `validate()` and `plan()`, plus solver/SNOPT checks;
+  - C++ FK == Python FK within 1e-6, for 20 random configurations and 10 benchmark grasps, all 4 fingers; C++ joint limits == URDF limits;
+  - `obj_traj` == the thumb-FK rule (`HandModel.object_trajectory`) within 1e-6, `obj_traj[0]` == the initial pose, and the finger not in `fingers` stays still;
+  - the finger-index fix gives bit-identical trajectories for `[0,1,3]` and `[0,1,2,3]` on both variants, and changes the result for `[0,2,3]`;
+  - IPOPT solves 5 benchmark goals (rows 0, 20, 40, 60, 80) with `rr_const`: status `Solve_Succeeded`, feasible, final error < 5 mm and < 25% of the initial error;
+  - `rr_cost` solves goal #0 (feasible, error < 25% of the initial);
+  - plans from 3 threads match the sequential result.
 
-**Accept:** `pip install -e in_grasp_py && pytest` passes in the conda env, and `from in_grasp import Planner` works in Python 3.11.
+**Accept:** `pip install -e in_grasp_py && pytest` passes in the conda env, and `from in_grasp import Planner` works in Python 3.11. **Met (2026-11-02):** 59 passed in ~10 s (26 M1 + 33 M3); ctest still 3/3.
+
+**Run:**
+```bash
+conda run -n ihm pip install --no-build-isolation -e in_grasp_py    # builds both extensions (~15 s)
+cd in_grasp_py && conda run -n ihm env PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 pytest -q
+```
+`--no-build-isolation` uses the env's scikit-build-core and pybind11 instead of downloading them. The CMake build directory is kept in `in_grasp_py/_skbuild/`, so reinstalling after a C++ change only recompiles what changed. With scikit-build-core's editable "redirect" mode, Python code edits apply immediately; C++ edits need the `pip install` again.
+
+**Findings:**
+- **All 100 `relaxed-rigidity` goals with IPOPT** (`rr` preset, `plan_two_stage`, T=10):
+
+  | Variant | IPOPT status | Feasible | Final error < ½ initial | Median final error | Time, median / max |
+  |---|---|---|---|---|---|
+  | `rr_const` | 100 × `Solve_Succeeded` | 100 | 100 | 0.8 mm / 0.3° | 0.14 s / 1.0 s |
+  | `rr_cost` | 46 × succeeded, 41 × `Error_In_Step_Computation` (-3), 12 × `Maximum_Iterations_Exceeded` (-1), 1 × `Restoration_Failed` (-2) | 100 | 100 | 1.3 mm / 0.8° | 0.31 s / 3.9 s |
+
+  On `rr_cost`, IPOPT often stops with a non-success status even though the returned plan is feasible and close to the goal. `Result.feasible` and the pose error are the useful success signals there, not `solver_status`. SNOPT is the reference for this variant (M5).
+- **MUMPS threading:** conda-forge's `mumps-seq` (IPOPT's linear solver) uses OpenMP, and by default it ran every solve on all cores. On these small KKT systems that is about 2× slower in wall time (20 goals: 6.3 s vs 3.1 s), costs 25× the CPU, and makes results differ run to run by ~1e-13. `Planner::plan` now sets one OpenMP thread for the solve and restores the caller's setting afterwards (`one_omp_thread` in `planner.cpp`). Results are bitwise reproducible. Only `libgomp` is linked: `-fopenmp` would also switch on Eigen's own OpenMP paths in the method sources. The env's BLAS (BLIS, pthreads) was not the cause; `BLIS_NUM_THREADS=1` changed nothing.
+- urdfdom's `material 'color_j7' undefined` warning (8 times per planner) is silenced by setting console_bridge's log level to errors when a `Planner` is built.
+- `find_package(Boost CONFIG)` replaces CMake's removed FindBoost module (policy CMP0167 warning).
+- The first solve in a fresh process can take ~1 s longer (library loading, cold caches).
 
 ### M4 Live viser demo (3–4 d)
 - [ ] Add a transform gizmo for the desired object pose, in the palm frame. Plan on drag-end, with an optional "live" mode that is debounced and latest-wins.
@@ -316,9 +345,10 @@ Tracked here; not scheduled.
 | ipopt (3.14.19) | fallback solver (the conda-forge pagmo is built with IPOPT) |
 | orocos-kdl (1.5), urdfdom (6.0), urdfdom_headers | kinematics + URDF parsing. ROS `kdl_parser` is not packaged; a reduced copy is vendored |
 | eigen (5.0.1), boost (1.90), tbb | C++ deps |
-| pybind11, scikit-build-core, cmake, ninja, cxx-compiler (GCC 15), fortran-compiler | build (Fortran for SNOPT in M5) |
+| pybind11 (3.1), scikit-build-core (1.1), cmake, ninja, cxx-compiler (GCC 15), fortran-compiler | build (Fortran for SNOPT in M5) |
+| numpy, scipy, pandas, pytest | Python deps |
 
-**pip:** viser (1.1.1 in `ihm`), yourdfpy, trimesh. numpy, pandas and pytest come from conda-forge.
+**pip:** viser (1.1.1 in `ihm`), yourdfpy, trimesh. The package itself is installed with `pip install --no-build-isolation -e in_grasp_py` (M3).
 
 **SNOPT7:** commercial and licensed. **SNOPT 7.4-1.1 source** is at `/home/joe/Downloads/snopt7.zip`. Building it needs gfortran (≥4.4) plus the C interface (see M5). It's not needed at build time of `in_grasp`; it's loaded at runtime. Keep it out of git.
 
@@ -388,7 +418,7 @@ Everything else (≈200 Python 2 files) stays untouched as legacy.
 | IPOPT gives different solutions than SNOPT | IPOPT solves a shifted problem (`g ≤ 0.99·c_tol`, see M2 findings), so its solutions are close to but not identical with SNOPT's. Fidelity is judged with SNOPT in M5 |
 | conda-forge lacks a package (ppnf, orocos-kdl, urdfdom) | **Resolved (M2):** only ppnf is missing; it's built by `scripts/install_ppnf.sh`, and the build works without it (IPOPT only) |
 | YCB mesh origin ≠ Bala's object frame (ArUco/centroid based) | Visual offset only; calibrate with `in_grasp_manipulation/data/initial_data/object_grasps/object_centroids.csv` or accept |
-| SNOPT not thread-safe | Single global solve lock |
+| SNOPT not thread-safe | **Done (M3):** one process-wide solve lock in `planner.py`; the C++ solve releases the GIL |
 | ≈15% of solves hit ≈13 s | Demo time limit; warm start |
 
 ---
@@ -414,6 +444,7 @@ These come from the method and stay unless they're explicitly changed.
 | 2026-11-02 | SNOPT stays primary (runtime-loaded); IPOPT fallback via a `solver` param | License available but not installed yet; unblocks bring-up |
 | 2026-11-02 | Use the provided SNOPT 7.4-1.1 source; build it outside the repo into a local prefix; never commit it | Licensed code; same SNOPT generation Bala's install flow used |
 | 2026-11-02 | The user decides when commits happen; work pauses at commit points | User preference |
+| 2026-11-03 | Commits are made at each milestone checkpoint without pausing; never pushed unless asked | User preference (supersedes the line above) |
 | 2026-11-02 | viser in-process (no middleware) | Purely kinematic, single process, simplest |
 | 2026-11-02 | Vendor ROS-stripped minimal copies of `ll4ma_kdl` / `ll4ma_opt_utils` pieces, recording upstream commits | Their catkin packaging can't be used without ROS; only ~5 files needed |
 | 2026-11-02 | Method `.cpp` files compiled unmodified from their original location | Single source of truth; fidelity |
@@ -421,7 +452,11 @@ These come from the method and stay unless they're explicitly changed.
 | 2026-11-02 | SNOPT is optional at build time (`IN_GRASP_WITH_SNOPT` when ppnf is found) | Builds and tests work before SNOPT/ppnf are installed |
 | 2026-11-02 | IPOPT path: inequalities shifted by 0.99·c_tol, `tol=1e-4`, start point clamped to bounds | The methods' squared-error inequalities have no interior; this matches SNOPT's effective `g ≤ c_tol`. Unshifted IPOPT reports infeasible |
 | 2026-11-02 | SNOPT "Major iterations limit" is set with `set_integer_option` | Upstream ppnf passes integer options through `snSetInt`; Bala's fork took it as numeric |
-| 2026-11-02 | The finger-offset matrices are stored by finger id (shell fix) | The server stored them by position in `fingers`, but the methods index them by id. Behaviour is unchanged for `[0,1,3]` and `[0,1,2,3]` |
+| 2026-11-02 | The finger-offset matrices are stored by finger id (shell fix) | The server stored them by position in `fingers`, but the methods index them by id. Behaviour is unchanged for `[0,1,3]` and `[0,1,2,3]` (tested bit for bit in M3 via `legacy_finger_offsets`) |
+| 2026-11-02 | One extension module per variant; C++ types bound `module_local`; hidden symbol visibility | Every method defines `opt_problems::optProblem`, so variants can't share a binary, and pybind11 rejects the same C++ type registered twice |
+| 2026-11-02 | Python dataclasses are the public API; the bound C++ structs are internal | One set of types for every variant, NumPy in and out, and validation messages that name the field |
+| 2026-11-02 | IPOPT's MUMPS runs on one OpenMP thread during `plan()` | 2× faster on these problem sizes and bitwise-reproducible results (M3 findings) |
+| 2026-11-02 | Install with `pip install --no-build-isolation -e in_grasp_py` | Uses the conda env's build tools and C++ libraries; no downloads |
 
 ---
 
@@ -429,7 +464,7 @@ These come from the method and stay unless they're explicitly changed.
 
 - [x] Which SNOPT version, and is a C interface included? **7.4-1.1 source** (`~/Downloads/snopt7.zip`), with a C/C++ interface in `interfaces/`. Still to confirm that it drives upstream ppnf (M5).
 - [ ] Fidelity tolerance for M5: is the proposed ±10% / 2 mm / 0.02 rad acceptable?
-- [ ] Should the demo default to `_rr_const` (live method) or `_rr_cost` (what produced the published benchmark)?
+- [ ] Should the demo default to `_rr_const` (live method) or `_rr_cost` (what produced the published benchmark)? With IPOPT, `rr_const` is faster and always reports success (M3 findings).
 - [x] Vendor the Allegro meshes, or resolve them from an `ll4ma_robots_description` checkout? **Vendored**: 12 files (~1 MB) in `src/in_grasp/assets/`, so they ship with the package.
 - [ ] Per-object mesh corrections for Fork, Spatula, Jello and Tuna: tune by eye in the viewer, or leave them approximate?
 
@@ -442,3 +477,4 @@ These come from the method and stay unless they're explicitly changed.
 - 2026-11-02: M0 complete: `.gitignore` `*data` rule removed, repo-audit `readme.md` written, `in_grasp_py/` skeleton added (1 test passing).
 - 2026-11-02: M1 complete: replay viewer, data/kinematics/objects modules, vendored meshes; 26 tests (FK reproduces recorded reached poses to < 1 µm).
 - 2026-11-02: M2 complete: `ihm` env, vendored ll4ma + kdl_parser + tf/urdf compat, planner shell with the shell fixes, `rr_const`/`rr_cost` variants, IPOPT path. Goal #0 plans to 3.0 mm / 1.5° in 0.26 s; ctest 3/3. SNOPT support is waiting on `scripts/install_ppnf.sh`.
+- 2026-11-02: M3 complete: pybind11 extensions per variant, `in_grasp.planner` API (dataclasses, presets, `plan_two_stage`, solve lock), MUMPS pinned to one thread (2× faster, deterministic), 33 new tests (59 total). IPOPT + `rr_const` plans all 100 benchmark goals (median 0.8 mm, 0.14 s).

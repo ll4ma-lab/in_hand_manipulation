@@ -26,6 +26,7 @@ dependencies:
   - fortran-compiler
   # python
   - numpy
+  - scipy
   - pandas
   - pytest
   - pip

@@ -1,17 +1,22 @@
 cmake_minimum_required(VERSION 3.18)
 project(in_grasp LANGUAGES CXX)
 
-# ROS-free build of the relaxed-rigidity in-grasp planner (MIGRATION.md §3, M2).
-# The method sources are compiled unmodified from ../in_grasp_manipulation.
+# ROS-free build of the relaxed-rigidity in-grasp planner (MIGRATION.md §3, M2) and its
+# Python extension modules (M3). The method sources are compiled unmodified from
+# ../in_grasp_manipulation.
 
 set(CMAKE_CXX_STANDARD 17)  # pagmo >= 2.11 needs C++17; the originals were C++11
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+# Every variant defines the same classes; hidden symbols keep each extension module self-contained.
+set(CMAKE_CXX_VISIBILITY_PRESET hidden)
+set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
 option(IN_GRASP_BUILD_TOOLS "Build the C++ smoke test executable" ON)
+option(IN_GRASP_BUILD_PYTHON "Build the pybind11 extension modules in_grasp._<variant>" ON)
 
 set(IHM_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../in_grasp_manipulation)
 set(IHM_METHODS_DIR ${IHM_ROOT}/src/problems)
@@ -22,8 +27,12 @@ endif()
 find_package(Pagmo REQUIRED)
 find_package(orocos_kdl REQUIRED)
 find_package(urdfdom REQUIRED)
+find_package(console_bridge REQUIRED)  # urdfdom's logger
+# IPOPT's MUMPS uses OpenMP; planner.cpp limits its threads. Only the runtime is linked: -fopenmp
+# would also switch on Eigen's own OpenMP paths in the method sources.
+find_package(OpenMP REQUIRED COMPONENTS CXX)
 find_package(Eigen3 REQUIRED)
-find_package(Boost REQUIRED)
+find_package(Boost CONFIG REQUIRED)  # BoostConfig.cmake (CMake removed FindBoost, CMP0167)
 
 # SNOPT goes through pagmo_plugins_nonfree, which loads libsnopt7_c at runtime.
 # Without the plugin the planner still builds, with IPOPT only.
@@ -47,13 +56,15 @@ target_link_libraries(ll4ma_vendored PUBLIC
   Pagmo::pagmo
   ${orocos_kdl_LIBRARIES}
   urdfdom::urdfdom_model
+  console_bridge::console_bridge
   Eigen3::Eigen
   Boost::headers
 )
 target_include_directories(ll4ma_vendored PUBLIC ${orocos_kdl_INCLUDE_DIRS})
 
 # add_variant(<name> <method source>): the planner shell + one method, as a static library
-# in_grasp_<name>. Every method defines opt_problems::optProblem, so variants never share a binary.
+# in_grasp_<name>. Every method defines opt_problems::optProblem, so variants never share a binary:
+# each gets its own extension module in_grasp._<name>.
 function(add_variant name method_src)
   set(target in_grasp_${name})
   add_library(${target} STATIC ${CMAKE_CURRENT_SOURCE_DIR}/cpp/planner.cpp ${IHM_METHODS_DIR}/${method_src})
@@ -61,6 +72,8 @@ function(add_variant name method_src)
   # The originals define SPARSE_GRADIENT on line 1 of each translation unit.
   target_compile_definitions(${target} PUBLIC SPARSE_GRADIENT=true PRIVATE IN_GRASP_VARIANT="${name}")
   target_link_libraries(${target} PUBLIC ll4ma_vendored)
+  target_link_libraries(${target} PRIVATE ${OpenMP_CXX_LIBRARIES})
+  target_include_directories(${target} PRIVATE ${OpenMP_CXX_INCLUDE_DIRS})
   if(pagmo_plugins_nonfree_FOUND)
     target_compile_definitions(${target} PUBLIC IN_GRASP_WITH_SNOPT)
     target_link_libraries(${target} PUBLIC Pagmo_plugins_nonfree::pagmo_plugins_nonfree)
@@ -70,6 +83,17 @@ endfunction()
 set(IN_GRASP_VARIANTS rr_const rr_cost)
 add_variant(rr_const in_grasp_rr_const.cpp)          # live method (in_grasp_server's default)
 add_variant(rr_cost methods/in_grasp_rr_cost.cpp)    # used for the benchmark
+
+if(IN_GRASP_BUILD_PYTHON)
+  find_package(Python 3.10 REQUIRED COMPONENTS Interpreter Development.Module)
+  find_package(pybind11 CONFIG REQUIRED)
+  foreach(v IN LISTS IN_GRASP_VARIANTS)
+    pybind11_add_module(_${v} MODULE cpp/bindings.cpp)
+    target_link_libraries(_${v} PRIVATE in_grasp_${v})
+    target_compile_definitions(_${v} PRIVATE IN_GRASP_MODULE=_${v})
+    install(TARGETS _${v} LIBRARY DESTINATION in_grasp)
+  endforeach()
+endif()
 
 if(IN_GRASP_BUILD_TOOLS)
   enable_testing()

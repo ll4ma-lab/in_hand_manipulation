@@ -1,0 +1,255 @@
+"""Python API for the C++ in-grasp planner (MIGRATION.md M3).
+
+Each method variant is compiled into its own extension module
+(``in_grasp._rr_const``, ``in_grasp._rr_cost``), because every method source
+defines the same C++ class. :class:`Planner` loads one by name::
+
+    from in_grasp import Planner, Request, plan_two_stage
+    from in_grasp.data import load_goal_poses
+
+    planner = Planner()                                   # rr_const, the server's default
+    req = Request.from_goal(load_goal_poses()[0], weights=PRESETS["rr"])
+    first, result = plan_two_stage(planner, req)          # what the benchmark ran
+
+Conventions are those of :mod:`in_grasp.kinematics`: 4x4 poses in
+``palm_link``, 16 joints ordered index, middle, ring, thumb.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import importlib
+import os
+import threading
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Sequence
+
+import numpy as np
+
+from .paths import PLANNER_URDF
+
+VARIANTS = ("rr_const", "rr_cost")
+DEFAULT_VARIANT = "rr_const"
+NUM_JOINTS = 16
+THUMB = 3
+
+# generate_in_grasp.py:182-186. Order [wo, wr, wd, wi, vel_limit]: relaxed-rigidity orientation
+# and position weights, desired-pose weight, smoothness weight (waypoint tracking on rr_cost),
+# joint velocity limit.
+PRESETS: dict[str, tuple[float, ...]] = {
+    "rr": (0.001, 0.05, 1.0, 0.01, 0.4),   # relaxed rigidity
+    "rpo": (0.001, 0.05, 1.0, 0.0, 0.4),   # relaxed position-orientation
+    "rp": (0.0, 0.05, 1.0, 0.0, 0.4),      # relaxed position
+    "pc": (0.0, 0.05, 1.0, 0.0, 0.4),      # point contact
+    "ik": (0.1, 0.1, 1.0, 0.0, 0.4),       # rigid IK
+}
+
+# The solvers keep global state (SNOPT, MUMPS inside IPOPT), so every planner in the process
+# solves one at a time. The C++ solve releases the GIL, so other Python threads keep running.
+_SOLVE_LOCK = threading.Lock()
+
+
+def load_variant(variant: str):
+    """The extension module compiled with ``variant``'s method source."""
+    if variant not in VARIANTS:
+        raise ValueError(f"unknown variant {variant!r}; expected one of {VARIANTS}")
+    try:
+        return importlib.import_module(f"in_grasp._{variant}")
+    except ImportError as e:
+        raise ImportError(
+            f"in_grasp._{variant} is not built; install the package with "
+            "`pip install --no-build-isolation -e in_grasp_py` in the ihm env"
+        ) from e
+
+
+def available_variants() -> list[str]:
+    out = []
+    for v in VARIANTS:
+        try:
+            load_variant(v)
+        except ImportError:
+            continue
+        out.append(v)
+    return out
+
+
+@dataclass
+class Config:
+    """Robot model; defaults are in_grasp_manipulation/config/robot/allegro.yaml."""
+
+    urdf_path: str | Path = PLANNER_URDF
+    base_frames: tuple[str, ...] = ("palm_link",) * 4
+    ee_frames: tuple[str, ...] = ("index_tip", "middle_tip", "ring_tip", "thumb_tip")
+    joint_names: tuple[str, ...] = tuple(
+        f"{f}_joint_{j}" for f in ("index", "middle", "ring", "thumb") for j in range(4)
+    )
+    # hand_coll_links; the server builds chains for them, the in-grasp methods don't use them
+    link_names: tuple[str, ...] = tuple(
+        f"{f}_{link}"
+        for f in ("index", "middle", "ring", "thumb")
+        for link in ("link_0", "link_1", "link_2", "tip")
+    )
+
+
+@dataclass
+class Request:
+    """One planning request (``InGraspManipulation.srv``), poses in ``palm_link``."""
+
+    init_joints: np.ndarray
+    object_pose: np.ndarray
+    desired_object_pose: np.ndarray
+    weights: Sequence[float] = PRESETS["rr"]
+    fingers: Sequence[int] = (0, 1, 2, 3)  # fingers in contact; must include the thumb
+    rigid_finger: int = THUMB  # the methods only support the thumb
+    T: int = 10
+    initialize_opt: bool = True  # seed the solver (otherwise pagmo draws a random start)
+    final_joints: np.ndarray | None = None  # seed: linear interpolation to these joints
+    initial_jtraj: np.ndarray | None = None  # seed: a (T+1, 16) trajectory; ignored if T differs
+    legacy_finger_offsets: bool = False  # the original server's offset layout (regression checks)
+
+    @classmethod
+    def from_goal(cls, goal, **kwargs) -> Request:
+        """A request for a benchmark goal (:class:`in_grasp.data.Goal`)."""
+        from .kinematics import pose6_to_matrix
+
+        return cls(
+            init_joints=goal.grasp,
+            object_pose=pose6_to_matrix(goal.initial_pose),
+            desired_object_pose=pose6_to_matrix(goal.desired_pose),
+            fingers=goal.fingers,
+            **kwargs,
+        )
+
+
+@dataclass
+class SolverOptions:
+    solver: str = "ipopt"  # "ipopt" | "snopt"
+    # full path to libsnopt7_c.so; defaults to $IN_GRASP_SNOPT_LIB
+    snopt_library: str | None = field(default_factory=lambda: os.environ.get("IN_GRASP_SNOPT_LIB"))
+    snopt_minor_version: int = 4  # SNOPT 7.x; 2..6 share one C API (7.4-1.1 is in hand)
+    time_limit: float = 0.0  # seconds, <= 0 means none
+    max_iterations: int = 500  # SNOPT major iterations / IPOPT max_iter
+    seed: int = 0  # population seed; matters only with initialize_opt=False
+    verbosity: int = 0
+
+
+@dataclass(frozen=True)
+class Result:
+    joint_traj: np.ndarray  # (T+1, 16); row 0 = init_joints, fingers not in the request stay put
+    obj_traj: np.ndarray  # (T+1, 4, 4); the object follows the thumb tip
+    final_object_pose: np.ndarray  # (4, 4)
+    solve_time: float  # seconds in the solver
+    initial_cost: float
+    final_cost: float
+    max_constraint_violation: float
+    feasible: bool  # every constraint within c_tol = 1e-4
+    solver_status: int  # Ipopt::ApplicationReturnStatus or SNOPT INFO
+    solver: str
+    variant: str
+
+
+def _array(name: str, value, shape: tuple[int, ...]) -> np.ndarray:
+    a = np.asarray(value, dtype=float)
+    if a.shape != shape:
+        raise ValueError(f"{name} must have shape {shape}, got {a.shape}")
+    return a
+
+
+class Planner:
+    """The relaxed-rigidity planner compiled with one method variant."""
+
+    def __init__(self, config: Config | None = None, variant: str = DEFAULT_VARIANT):
+        self.config = config if config is not None else Config()
+        self.variant = variant
+        self._ext = load_variant(variant)
+        cfg = self._ext.Config()
+        for f in dataclasses.fields(self.config):
+            value = getattr(self.config, f.name)
+            setattr(cfg, f.name, str(value) if f.name == "urdf_path" else list(value))
+        if not Path(cfg.urdf_path).is_file():
+            raise FileNotFoundError(cfg.urdf_path)
+        self._planner = self._ext.Planner(cfg)
+        self.lower_limits = np.array(self._planner.lower_limits)
+        self.upper_limits = np.array(self._planner.upper_limits)
+
+    @property
+    def has_snopt(self) -> bool:
+        return bool(self._ext.HAS_SNOPT)
+
+    def _to_ext(self, request: Request, options: SolverOptions | None):
+        options = options if options is not None else SolverOptions()
+        req = self._ext.Request()
+        req.init_joints = np.asarray(request.init_joints, dtype=float).ravel()
+        req.object_pose = _array("object_pose", request.object_pose, (4, 4))
+        req.desired_object_pose = _array("desired_object_pose", request.desired_object_pose, (4, 4))
+        req.weights = [float(w) for w in request.weights]
+        req.fingers = [int(f) for f in request.fingers]
+        req.rigid_finger = int(request.rigid_finger)
+        req.T = int(request.T)
+        req.initialize_opt = bool(request.initialize_opt)
+        if request.final_joints is not None:
+            req.final_joints = np.asarray(request.final_joints, dtype=float).ravel()
+        if request.initial_jtraj is not None:
+            req.initial_jtraj = np.atleast_2d(np.asarray(request.initial_jtraj, dtype=float))
+        req.legacy_finger_offsets = bool(request.legacy_finger_offsets)
+
+        opts = self._ext.SolverOptions()
+        opts.solver = options.solver
+        opts.snopt_library = str(options.snopt_library or "")
+        opts.snopt_minor_version = int(options.snopt_minor_version)
+        opts.time_limit = float(options.time_limit)
+        opts.max_iterations = int(options.max_iterations)
+        opts.seed = int(options.seed)
+        opts.verbosity = int(options.verbosity)
+        return req, opts
+
+    def validate(self, request: Request, options: SolverOptions | None = None) -> None:
+        """Raises ValueError when ``plan`` would reject the request."""
+        self._ext.validate(*self._to_ext(request, options))
+
+    def plan(self, request: Request, options: SolverOptions | None = None) -> Result:
+        req, opts = self._to_ext(request, options)
+        with _SOLVE_LOCK:
+            r = self._planner.plan(req, opts)
+        return Result(
+            joint_traj=np.array(r.joint_traj),
+            obj_traj=np.stack(r.obj_traj),
+            final_object_pose=np.array(r.final_object_pose),
+            solve_time=r.solve_time,
+            initial_cost=r.initial_cost,
+            final_cost=r.final_cost,
+            max_constraint_violation=r.max_constraint_violation,
+            feasible=r.feasible,
+            solver_status=r.solver_status,
+            solver=r.solver,
+            variant=self.variant,
+        )
+
+    def fingertip_pose(self, q: np.ndarray, finger: int) -> np.ndarray:
+        """Finger ``finger``'s tip in ``palm_link`` with the planner's KDL model."""
+        q = _array("q", q, (NUM_JOINTS,))
+        with _SOLVE_LOCK:  # the KDL solvers are shared with plan()
+            return np.array(self._planner.fingertip_pose(q, int(finger)))
+
+
+def plan_two_stage(
+    planner: Planner, request: Request, options: SolverOptions | None = None
+) -> tuple[Result, Result]:
+    """The benchmark's two solves (generate_in_grasp.py:110-116).
+
+    A T=1 solve with no smoothing term and a loose velocity limit (10.5)
+    finds the final joints; then ``request`` is solved seeded with them by
+    linear interpolation. Returns ``(first, second)``; ``second`` is the plan.
+    """
+    weights = list(request.weights)
+    if len(weights) < 5:
+        raise ValueError("weights needs at least 5 entries [wo, wr, wd, wi, vel_limit]")
+    weights[3] = 0.0
+    weights[4] = 10.5
+    first = planner.plan(
+        dataclasses.replace(request, weights=weights, T=1, final_joints=None, initial_jtraj=None),
+        options,
+    )
+    second = planner.plan(dataclasses.replace(request, final_joints=first.joint_traj[-1]), options)
+    return first, second

@@ -55,6 +55,9 @@ struct Request
   bool initialize_opt = true;
   Eigen::VectorXd final_joints;    // optional (16): seed by linear interpolation
   Eigen::MatrixXd initial_jtraj;   // optional ((T+1) x 16): seed with a previous trajectory
+  /// Store the finger offsets by position in `fingers`, as the original server did, instead of by
+  /// finger id (padded with identities so no read goes out of bounds). Regression checks only.
+  bool legacy_finger_offsets = false;
 };
 
 struct SolverOptions

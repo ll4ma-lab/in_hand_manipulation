@@ -13,6 +13,9 @@
 
 #include "planner.hpp"
 
+#include <console_bridge/console.h>
+#include <omp.h>
+
 #include <algorithm>
 #include <chrono>
 #include <set>
@@ -61,6 +64,16 @@ struct shifted_inequalities
   std::string get_name() const { return inner.get_name() + " (inequalities shifted by c_tol)"; }
   pagmo::thread_safety get_thread_safety() const { return pagmo::thread_safety::none; }
 };
+
+// MUMPS (IPOPT's linear solver) runs OpenMP regions on the calling thread. On these small KKT
+// systems, using every core is ~2x slower than one thread and makes results differ run to run
+// (~1e-13). Solve on one thread and restore the caller's setting afterwards.
+struct one_omp_thread
+{
+  int saved = omp_get_max_threads();
+  one_omp_thread() { omp_set_num_threads(1); }
+  ~one_omp_thread() { omp_set_num_threads(saved); }
+};
 }  // namespace
 
 struct Planner::Impl
@@ -80,6 +93,9 @@ Planner::Planner(const Config &config)
   if (config.ee_frames.size() != kNumFingers || config.base_frames.size() != kNumFingers ||
       config.joint_names.size() != kDof)
     throw std::invalid_argument("Config must have 4 base/ee frames and 16 joint names");
+  // robotKDL parses the URDF once per chain, and urdfdom warns every time about allegro.urdf's
+  // undefined (visual-only) materials. Keep urdfdom's errors.
+  console_bridge::setLogLevel(console_bridge::CONSOLE_BRIDGE_LOG_ERROR);
   impl_ = std::make_unique<Impl>(config);
   if (impl_->robot_kdl.getNumChains() != kNumFingers || impl_->robot_kdl.dof != kDof)
     throw std::runtime_error("Failed to build the KDL model from " + config.urdf_path);
@@ -211,7 +227,8 @@ Result Planner::plan(const Request &req, const SolverOptions &opts) const
   Eigen::MatrixXd f_mat;
   vector<double> orient_offset;
   // shell fix: the methods read data_mats_[finger id], but the server pushed the offsets in
-  // `fingers` order, which only agrees when the non-rigid fingers are 0..k-1. Store by id.
+  // `fingers` order, which only agrees when the non-rigid fingers are 0..k-1. Store by id
+  // (legacy_finger_offsets keeps the old layout, for regression checks).
   data_mat.assign(kNumFingers, Eigen::MatrixXd::Identity(4, 4));
   for (int i = 0; i < int(fingers.size()); ++i)
   {
@@ -220,7 +237,7 @@ Result Planner::plan(const Request &req, const SolverOptions &opts) const
 
     // Compute offset matrix:
     Eigen::MatrixXd offset_mat = thumb_inv * f_mat;
-    data_mat[f] = offset_mat;
+    data_mat[req.legacy_finger_offsets ? i : f] = offset_mat;
     robot_kdl_.getFK(f, joints_0.segment(f * 4, 4), f_pose, true);
 
     Eigen::VectorXd pose_diff = thumb_pose - f_pose;
@@ -327,9 +344,13 @@ Result Planner::plan(const Request &req, const SolverOptions &opts) const
   res.solver = opts.solver;
   res.initial_cost = f_in[0];
 
-  auto t_start = std::chrono::steady_clock::now();
-  pagmo::population pop_res = algo.evolve(pop);
-  res.solve_time = std::chrono::duration<double>(std::chrono::steady_clock::now() - t_start).count();
+  pagmo::population pop_res;
+  {
+    one_omp_thread guard;
+    auto t_start = std::chrono::steady_clock::now();
+    pop_res = algo.evolve(pop);
+    res.solve_time = std::chrono::duration<double>(std::chrono::steady_clock::now() - t_start).count();
+  }
 
   if (opts.solver == "ipopt")
     res.solver_status = int(algo.extract<pagmo::ipopt>()->get_last_opt_result());
