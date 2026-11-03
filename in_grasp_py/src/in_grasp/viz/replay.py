@@ -22,7 +22,7 @@ from .common import AMBER, GREEN, RED, HandScene, Player, set_pose
 
 
 def run_replay(
-    host: str = "0.0.0.0", port: int = 8080, method: str = "relaxed-rigidity", block: bool = True
+    host: str = "0.0.0.0", port: int = 8090, method: str = "relaxed-rigidity", block: bool = True
 ) -> SimpleNamespace | None:
     """Start the replay viewer. With ``block=False`` return the server, GUI
     handles and state instead of serving forever (used by the smoke test)."""

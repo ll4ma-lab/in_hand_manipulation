@@ -13,7 +13,7 @@ def main() -> None:
     parser.add_argument("--goal", type=int, default=0, help="live: initial benchmark goal row (0-99)")
     parser.add_argument("--method", choices=REPLAY_METHODS, default="relaxed-rigidity", help="replay: method")
     parser.add_argument("--host", default="0.0.0.0")
-    parser.add_argument("--port", type=int, default=8080)
+    parser.add_argument("--port", type=int, default=8090)
     args = parser.parse_args()
 
     if args.replay:

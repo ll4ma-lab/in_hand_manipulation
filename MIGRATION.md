@@ -169,7 +169,7 @@ Each milestone lists its tasks and the acceptance criteria that mark it done.
 **Run (until the `ihm` env exists):**
 ```bash
 cd in_grasp_py
-PYTHONPATH=src conda run -n ihm python -m in_grasp.viz --replay   # http://localhost:8080
+PYTHONPATH=src conda run -n ihm python -m in_grasp.viz --replay   # http://localhost:8090
 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 conda run -n ihm python -m pytest -q
 ```
 
@@ -303,7 +303,7 @@ cd in_grasp_py && conda run -n ihm env PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 pytest -
 
 **Run:**
 ```bash
-conda run -n ihm python -m in_grasp.viz                  # http://localhost:8080 ; --variant rr_cost, --goal 40, --port
+conda run -n ihm python -m in_grasp.viz                  # http://localhost:8090 ; --variant rr_cost, --goal 40, --port
 conda run -n ihm python -m in_grasp.viz --replay         # the M1 replay viewer
 ```
 

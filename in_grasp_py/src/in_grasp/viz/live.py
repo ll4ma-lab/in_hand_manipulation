@@ -118,7 +118,7 @@ def densify(q: np.ndarray, substeps: int) -> np.ndarray:
 
 def run_live(
     host: str = "0.0.0.0",
-    port: int = 8080,
+    port: int = 8090,
     variant: str = "rr_const",
     goal_row: int = 0,
     block: bool = True,

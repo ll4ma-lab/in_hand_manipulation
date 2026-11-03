@@ -11,7 +11,7 @@ From the `in_hand_manipulation` checkout:
 ```bash
 conda env create -f in_grasp_py/environment.yml                    # env "ihm" (conda-forge)
 conda run -n ihm pip install --no-build-isolation -e in_grasp_py   # builds the C++ planner (~20 s on 16 cores)
-conda run -n ihm in-grasp-demo                                     # http://localhost:8080
+conda run -n ihm in-grasp-demo                                     # http://localhost:8090
 ```
 
 Tests (`PYTEST_DISABLE_PLUGIN_AUTOLOAD=1` sidesteps a broken `dash` pytest plugin in `~/.local`):
