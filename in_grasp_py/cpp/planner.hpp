@@ -8,6 +8,7 @@
 // ordered index, middle, ring, thumb x joints 0..3, and the object moves rigidly with the thumb.
 #pragma once
 
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -63,12 +64,19 @@ struct Request
 struct SolverOptions
 {
   std::string solver = "ipopt";      // "ipopt" | "snopt"
-  std::string snopt_library;         // full path to libsnopt7_c.so
+  std::string snopt_library;         // full path to the SNOPT C library (libsnopt7_c_ppnf.so)
   unsigned snopt_minor_version = 5;  // 7.x (7.5-1.4 is in hand); 2..6 share one C API, 7 is the newer one
   double time_limit = 0.0;           // seconds, <= 0 means none
   int max_iterations = 500;          // SNOPT major iterations / IPOPT max_iter
   unsigned seed = 0;                 // population seed (matters only with initialize_opt=false)
   unsigned verbosity = 0;            // pagmo algorithm verbosity
+  /// Solve g(x) <= c_tol instead of g(x) <= 0 (see shifted_inequalities in planner.cpp). 1 / 0, or -1
+  /// for the default: always with IPOPT; with SNOPT only for rr_const, which stalls without it. The
+  /// benchmark's SNOPT runs (rr_cost and the baselines) reproduce Bala's results unshifted.
+  int shift_inequalities = -1;
+  /// Extra options for the chosen solver (SNOPT or IPOPT names), applied after the defaults above.
+  std::map<std::string, int> integer_options;
+  std::map<std::string, double> numeric_options;
 };
 
 struct Result

@@ -40,10 +40,11 @@ void rpy_from_matrix(const Eigen::MatrixXd &T, double &r, double &p, double &y)
   R.getRPY(r, p, y);
 }
 
-// IPOPT path only. The methods write every inequality as a squared error, g(x) = w*|e|^2 <= 0,
-// which has no strict interior. SNOPT accepts it within its feasibility tolerance (ppnf sets
-// "Major feasibility tolerance" to min(c_tol) = 1e-4), but an interior-point method reports the
-// problem infeasible. This hands IPOPT the same effective bound, g(x) <= c_tol, explicitly.
+// The methods write every inequality as a squared error, g(x) = w*|e|^2 <= 0, which has no strict
+// interior and a zero gradient wherever it holds. SNOPT mostly copes within its feasibility
+// tolerance (ppnf sets "Major feasibility tolerance" to min(c_tol) = 1e-4), but IPOPT reports the
+// problem infeasible, and SNOPT on rr_const declares the start point optimal. This hands the solver
+// the same effective bound, g(x) <= c_tol, explicitly (SolverOptions::shift_inequalities).
 struct shifted_inequalities
 {
   pagmo::con_optimization inner;
@@ -160,7 +161,8 @@ void Planner::validate(const Request &req, const SolverOptions &opts)
     if (!has_snopt())
       throw std::invalid_argument("built without SNOPT support (pagmo_plugins_nonfree not found at build time)");
     if (opts.snopt_library.empty())
-      throw std::invalid_argument("solver='snopt' needs snopt_library (path to libsnopt7_c.so)");
+      throw std::invalid_argument(
+          "solver='snopt' needs snopt_library (libsnopt7_c_ppnf.so, scripts/build_snopt.sh)");
   }
   else if (opts.solver != "ipopt")
   {
@@ -278,11 +280,20 @@ Result Planner::plan(const Request &req, const SolverOptions &opts) const
   prob.set_c_tol(tol);
 
   pagmo::problem solve_prob = prob;
+  const bool shift = opts.shift_inequalities >= 0
+                         ? opts.shift_inequalities > 0
+                         : opts.solver == "ipopt" || std::string(IN_GRASP_VARIANT) == "rr_const";
+  if (shift)
+  {
+    // Slightly less than c_tol, so the solver's own violation tolerance (1e-6) stays inside it.
+    solve_prob = pagmo::problem{shifted_inequalities{pagmo::con_optimization{opt_problem}, 0.99 * kConstraintTol}};
+    solve_prob.set_c_tol(vector<double>(opt_problem.m_nic + opt_problem.m_nec, 1e-6));
+  }
   pagmo::algorithm algo;
   if (opts.solver == "snopt")
   {
 #ifdef IN_GRASP_WITH_SNOPT
-    pagmo::snopt7 sn_v(false, opts.snopt_library, opts.snopt_minor_version);
+    ppnf::snopt7 sn_v(false, opts.snopt_library, opts.snopt_minor_version);
     // The server set the iteration limit with set_numeric_option on Bala's plugin fork;
     // upstream ppnf passes integer options through snSetInt.
     sn_v.set_integer_option("Major iterations limit", opts.max_iterations);
@@ -290,14 +301,15 @@ Result Planner::plan(const Request &req, const SolverOptions &opts) const
     sn_v.set_integer_option("Verify level", -1);
     if (opts.time_limit > 0.0)
       sn_v.set_numeric_option("Time limit", opts.time_limit);
+    for (const auto &[name, value] : opts.integer_options)
+      sn_v.set_integer_option(name, value);
+    for (const auto &[name, value] : opts.numeric_options)
+      sn_v.set_numeric_option(name, value);
     algo = pagmo::algorithm{sn_v};
 #endif
   }
   else
   {
-    // Shift by slightly less than c_tol so IPOPT's own violation tolerance (1e-6) stays inside it.
-    solve_prob = pagmo::problem{shifted_inequalities{pagmo::con_optimization{opt_problem}, 0.99 * kConstraintTol}};
-    solve_prob.set_c_tol(vector<double>(opt_problem.m_nic + opt_problem.m_nec, 1e-6));
     pagmo::ipopt ip;
     ip.set_string_option("hessian_approximation", "limited-memory");
     ip.set_integer_option("max_iter", opts.max_iterations);
@@ -306,6 +318,10 @@ Result Planner::plan(const Request &req, const SolverOptions &opts) const
     ip.set_string_option("sb", "yes");  // no IPOPT banner
     if (opts.time_limit > 0.0)
       ip.set_numeric_option("max_wall_time", opts.time_limit);
+    for (const auto &[name, value] : opts.integer_options)
+      ip.set_integer_option(name, value);
+    for (const auto &[name, value] : opts.numeric_options)
+      ip.set_numeric_option(name, value);
     algo = pagmo::algorithm{ip};
   }
   algo.set_verbosity(opts.verbosity);
@@ -356,7 +372,7 @@ Result Planner::plan(const Request &req, const SolverOptions &opts) const
     res.solver_status = int(algo.extract<pagmo::ipopt>()->get_last_opt_result());
 #ifdef IN_GRASP_WITH_SNOPT
   else
-    res.solver_status = algo.extract<pagmo::snopt7>()->get_last_opt_result();
+    res.solver_status = algo.extract<ppnf::snopt7>()->get_last_opt_result();
 #endif
 
   vector<double> j_best = pop_res.champion_x();

@@ -174,7 +174,7 @@ def main() -> None:
     parser.add_argument("--methods", nargs="+", choices=list(METHODS), default=list(METHODS))
     parser.add_argument("--variant", help="override the method's variant (e.g. rr_const)")
     parser.add_argument("--solver", choices=["ipopt", "snopt"], default="ipopt")
-    parser.add_argument("--snopt-library", help="libsnopt7_c.so (default: $IN_GRASP_SNOPT_LIB)")
+    parser.add_argument("--snopt-library", help="default: $IN_GRASP_SNOPT_LIB or ~/.local/opt/snopt7")
     parser.add_argument("--time-limit", type=float, default=0.0, help="seconds per solve; 0 = none")
     parser.add_argument("--rows", type=int, nargs="+", help="goal rows (default: all 100)")
     parser.add_argument("--out", type=Path, help="write the records to this CSV")

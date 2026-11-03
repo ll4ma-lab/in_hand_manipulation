@@ -107,6 +107,11 @@ if(IN_GRASP_BUILD_TOOLS)
     target_compile_definitions(in_grasp_smoke_${v} PRIVATE
       IN_GRASP_DEFAULT_URDF="${IHM_ROOT}/urdf/allegro.urdf")
     add_test(NAME smoke_${v} COMMAND in_grasp_smoke_${v})
+    # With the SNOPT plugin and IN_GRASP_SNOPT_LIB set at configure time, also smoke-test SNOPT.
+    if(pagmo_plugins_nonfree_FOUND AND DEFINED ENV{IN_GRASP_SNOPT_LIB})
+      add_test(NAME smoke_snopt_${v}
+        COMMAND in_grasp_smoke_${v} ${IHM_ROOT}/urdf/allegro.urdf snopt $ENV{IN_GRASP_SNOPT_LIB})
+    endif()
   endforeach()
   # M2 acceptance: no ROS header anywhere in the include closure (reads Ninja's dependency log).
   if(CMAKE_GENERATOR MATCHES "Ninja")

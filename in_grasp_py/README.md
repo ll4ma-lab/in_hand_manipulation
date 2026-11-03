@@ -2,7 +2,7 @@
 
 A ROS-free Python 3 interface to the relaxed-rigidity in-grasp manipulation planner (`../in_grasp_manipulation`), plus viser demos.
 
-**Status:** M1 done (replay viewer); M2 done (ROS-free C++ planner, IPOPT); M3 done (Python API, `from in_grasp import Planner`); M4 done (live viser demo). See [../MIGRATION.md](../MIGRATION.md) for the roadmap, the architecture and what each milestone adds.
+**Status:** M1 done (replay viewer); M2 done (ROS-free C++ planner, IPOPT); M3 done (Python API, `from in_grasp import Planner`); M4 done (live viser demo); M5 done (SNOPT reproduces Bala's benchmark). See [../MIGRATION.md](../MIGRATION.md) for the roadmap, the architecture and what each milestone adds.
 
 ## Live planner demo (M4)
 
@@ -112,27 +112,28 @@ conda run -n ihm build/in_grasp_smoke_rr_const                 # plans benchmark
 
 SNOPT, the solver Bala used, is licensed: its source and binaries stay outside this repo. Two pieces are needed:
 
-1. **SNOPT itself.** `scripts/build_snopt.sh` builds the distribution zip (SNOPT 7.5-1.4, `~/Downloads/snopt7.zip`) into `~/.local/opt/snopt7` with the env's compilers:
-   ```bash
-   conda activate ihm && bash scripts/build_snopt.sh            # [snopt7.zip] [prefix]
-   export IN_GRASP_SNOPT_LIB=$HOME/.local/opt/snopt7/lib/libsnopt7_c.so
-   ```
-2. **The pagmo plugin**, `pagmo_plugins_nonfree`, which isn't on conda-forge. Build it into the env, then reinstall the package (CMake prints `SNOPT support ON`):
+1. **The pagmo plugin**, `pagmo_plugins_nonfree`, which isn't on conda-forge. Build it into the env:
    ```bash
    conda activate ihm && bash scripts/install_ppnf.sh
-   pip install --no-build-isolation -e .
+   ```
+2. **SNOPT itself.** `scripts/build_snopt.sh` builds the distribution zip (SNOPT 7.5-1.4, `~/Downloads/snopt7.zip`) into `~/.local/opt/snopt7` with the env's compilers. With the plugin installed, it also builds `libsnopt7_c_ppnf.so` from `cpp/snopt_shim/`: SNOPT 7.5's own C interface doesn't match the one the plugin loads, so this small shim provides it.
+   ```bash
+   conda activate ihm && bash scripts/build_snopt.sh            # [snopt7.zip] [prefix]
    ```
 
-Then `SolverOptions(solver="snopt")`, the demo's Solver folder, or `python -m in_grasp.bench --solver snopt` use it. Without the plugin, everything runs with IPOPT. The state of the SNOPT path (the plugin's C API vs SNOPT 7.5's bundled C interface) is tracked in MIGRATION.md M5.
+Then reinstall the package (CMake prints `SNOPT support ON`). `SolverOptions(solver="snopt")`, the demo's Solver folder and `python -m in_grasp.bench --solver snopt` find the library at `~/.local/opt/snopt7/lib/libsnopt7_c_ppnf.so`, or wherever `IN_GRASP_SNOPT_LIB` points. Without the plugin, everything runs with IPOPT.
+
+With SNOPT, the benchmark reproduces Bala's results (MIGRATION.md M5), and plans take about 0.01 s. `rr_const` needs its inequalities shifted under SNOPT; `SolverOptions.shift_inequalities` does that by default. Extra SNOPT or IPOPT options go in `SolverOptions.integer_options` / `numeric_options`.
 
 ## Benchmark (M5)
 
 `in_grasp.bench` reruns Bala's benchmark (`in_grasp_manipulation/scripts/generate_in_grasp.py`): the 100 goals of `relaxed-rigidity.csv`, two-stage solve, for each method. It writes the columns of his results file `in_grasp_manipulation/scripts/in_grasp_bih` and compares against it:
 
 ```bash
-conda run -n ihm python -m in_grasp.bench --out ipopt.csv          # all 5 methods, IPOPT (~15 min)
+conda run -n ihm python -m in_grasp.bench --solver snopt --out snopt.csv   # all 5 methods (~2.5 min)
+conda run -n ihm python -m in_grasp.bench --out ipopt.csv          # IPOPT (~15 min)
 conda run -n ihm python -m in_grasp.bench --methods relaxed-rigidity --rows 0 1 2
-conda run -n ihm python -m in_grasp.bench --compare ipopt.csv      # markdown table vs in_grasp_bih
+conda run -n ihm python -m in_grasp.bench --compare snopt.csv      # markdown table vs in_grasp_bih
 ```
 
 | Method | Variant | Weights preset |
@@ -144,3 +145,5 @@ conda run -n ihm python -m in_grasp.bench --compare ipopt.csv      # markdown ta
 | point-contact | `point_contact` | `pc` |
 
 `P_err` is the final object position error (m); `O_err` is the benchmark's quaternion distance (`metrics.py`), not an angle.
+
+Results from 2026-11-03 are in `results/`: with SNOPT, all five methods match Bala's within the agreed tolerance, and the relaxed-rigidity ones match goal for goal.

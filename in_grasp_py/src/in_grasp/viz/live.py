@@ -13,7 +13,6 @@ are discarded.
 from __future__ import annotations
 
 import dataclasses
-import os
 import threading
 import time
 import traceback
@@ -26,6 +25,7 @@ import viser
 
 from ..data import Goal, load_goal_poses
 from ..kinematics import THUMB, pose6_to_matrix, pose_error, wxyz_position_to_matrix
+from ..paths import snopt_library
 from ..planner import PRESETS, Planner, Request, Result, SolverOptions, available_variants, plan_two_stage
 from .common import AMBER, GREEN, RED, HandScene, Player, set_pose
 
@@ -178,7 +178,7 @@ def run_live(
             has_snopt = planners[variant].has_snopt
             gui_solver = server.gui.add_dropdown("Solver", ["ipopt", "snopt"] if has_snopt else ["ipopt"])
             gui_snopt_lib = server.gui.add_text(
-                "SNOPT library", os.environ.get("IN_GRASP_SNOPT_LIB", ""), visible=has_snopt, hint="libsnopt7_c.so"
+                "SNOPT library", snopt_library() or "", visible=has_snopt, hint="libsnopt7_c_ppnf.so"
             )
             gui_time_limit = server.gui.add_number("Time limit (s)", initial_value=2.0, min=0.0, step=0.5)
     with server.gui.add_folder("Result"):

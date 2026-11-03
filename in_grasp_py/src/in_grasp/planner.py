@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import dataclasses
 import importlib
-import os
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -27,7 +26,7 @@ from typing import Sequence
 
 import numpy as np
 
-from .paths import PLANNER_URDF
+from .paths import PLANNER_URDF, snopt_library
 
 VARIANTS = ("rr_const", "rr_cost", "ik_rigid", "point_contact")
 DEFAULT_VARIANT = "rr_const"
@@ -174,13 +173,20 @@ class Request:
 @dataclass
 class SolverOptions:
     solver: str = "ipopt"  # "ipopt" | "snopt"
-    # full path to libsnopt7_c.so; defaults to $IN_GRASP_SNOPT_LIB
-    snopt_library: str | None = field(default_factory=lambda: os.environ.get("IN_GRASP_SNOPT_LIB"))
+    # SNOPT C library for pagmo_plugins_nonfree; defaults to $IN_GRASP_SNOPT_LIB, else the
+    # libsnopt7_c_ppnf.so that scripts/build_snopt.sh installs
+    snopt_library: str | None = field(default_factory=snopt_library)
     snopt_minor_version: int = 5  # SNOPT 7.x; 2..6 share one C API (7.5-1.4 is in hand)
     time_limit: float = 0.0  # seconds, <= 0 means none
     max_iterations: int = 500  # SNOPT major iterations / IPOPT max_iter
     seed: int = 0  # population seed; matters only with initialize_opt=False
     verbosity: int = 0
+    # solve g(x) <= c_tol instead of g(x) <= 0 for the methods' squared-error inequalities; None =
+    # always with IPOPT, with SNOPT only for rr_const (which stalls without it; MIGRATION.md M5)
+    shift_inequalities: bool | None = None
+    # extra options for the chosen solver (SNOPT or IPOPT names), applied after the defaults
+    integer_options: dict[str, int] = field(default_factory=dict)
+    numeric_options: dict[str, float] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -261,6 +267,9 @@ class Planner:
         opts.max_iterations = int(options.max_iterations)
         opts.seed = int(options.seed)
         opts.verbosity = int(options.verbosity)
+        opts.shift_inequalities = -1 if options.shift_inequalities is None else int(options.shift_inequalities)
+        opts.integer_options = {str(k): int(v) for k, v in options.integer_options.items()}
+        opts.numeric_options = {str(k): float(v) for k, v in options.numeric_options.items()}
         return req, opts
 
     def validate(self, request: Request, options: SolverOptions | None = None) -> None:

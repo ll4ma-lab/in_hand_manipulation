@@ -30,3 +30,14 @@ _DEFAULT_YCB = (
 
 def ycb_root() -> Path:
     return Path(os.environ.get("IN_GRASP_YCB_ROOT", _DEFAULT_YCB))
+
+
+# SNOPT's C API for pagmo_plugins_nonfree, as scripts/build_snopt.sh installs it (outside the repo;
+# SNOPT is licensed). Set IN_GRASP_SNOPT_LIB to use another.
+_DEFAULT_SNOPT_LIB = Path.home() / ".local/opt/snopt7/lib/libsnopt7_c_ppnf.so"
+
+
+def snopt_library() -> str | None:
+    if "IN_GRASP_SNOPT_LIB" in os.environ:
+        return os.environ["IN_GRASP_SNOPT_LIB"]
+    return str(_DEFAULT_SNOPT_LIB) if _DEFAULT_SNOPT_LIB.is_file() else None

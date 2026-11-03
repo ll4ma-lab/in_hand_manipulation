@@ -52,7 +52,10 @@ PYBIND11_MODULE(IN_GRASP_MODULE, m)
       .def_readwrite("time_limit", &SolverOptions::time_limit)
       .def_readwrite("max_iterations", &SolverOptions::max_iterations)
       .def_readwrite("seed", &SolverOptions::seed)
-      .def_readwrite("verbosity", &SolverOptions::verbosity);
+      .def_readwrite("verbosity", &SolverOptions::verbosity)
+      .def_readwrite("shift_inequalities", &SolverOptions::shift_inequalities)
+      .def_readwrite("integer_options", &SolverOptions::integer_options)
+      .def_readwrite("numeric_options", &SolverOptions::numeric_options);
 
   py::class_<Result>(m, "Result", py::module_local())
       .def_readonly("joint_traj", &Result::joint_traj)

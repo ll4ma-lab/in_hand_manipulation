@@ -2,7 +2,7 @@
 // in_grasp_manipulation/data/initial_data/goal_poses/relaxed-rigidity.csv (Apple, fingers 0,1,3)
 // the way generate_in_grasp.py does: a T=1 solve, then T=10 seeded with its final joints.
 //
-//   in_grasp_smoke [urdf] [ipopt|snopt] [libsnopt7_c.so]
+//   in_grasp_smoke [urdf] [ipopt|snopt] [libsnopt7_c_ppnf.so]
 #include <cmath>
 #include <cstdio>
 #include <exception>
@@ -64,9 +64,11 @@ int main(int argc, char **argv)
     req.fingers = {0, 1, 3};
     // generate_in_grasp.py presets; each benchmark method ran with its own ("rr" for the rr variants).
     const std::string variant = in_grasp::Planner::variant();
-    const std::vector<double> preset = variant == "ik_rigid"        ? std::vector<double>{0.1, 0.1, 1.0, 0.0, 0.4}
-                                       : variant == "point_contact" ? std::vector<double>{0.0, 0.05, 1.0, 0.0, 0.4}
-                                                                    : std::vector<double>{0.001, 0.05, 1.0, 0.01, 0.4};
+    std::vector<double> preset{0.001, 0.05, 1.0, 0.01, 0.4};  // "rr"
+    if (variant == "ik_rigid")
+      preset = {0.1, 0.1, 1.0, 0.0, 0.4};  // "ik"
+    else if (variant == "point_contact")
+      preset = {0.0, 0.05, 1.0, 0.0, 0.4};  // "pc"
 
     // Stage 1: T=1, no smoothing term, loose velocity limit.
     req.weights = preset;

@@ -97,13 +97,12 @@ def test_valid_request_passes_validation(planner, request0):
     planner.validate(request0)
 
 
-def test_solver_validation(planner, request0, monkeypatch):
+def test_solver_validation(planner, request0):
     with pytest.raises(ValueError, match="solver must be"):
         planner.validate(request0, SolverOptions(solver="cplex"))
-    monkeypatch.delenv("IN_GRASP_SNOPT_LIB", raising=False)
     message = "needs snopt_library" if planner.has_snopt else "built without SNOPT"
     with pytest.raises(ValueError, match=message):
-        planner.validate(request0, SolverOptions(solver="snopt"))
+        planner.validate(request0, SolverOptions(solver="snopt", snopt_library=None))
 
 
 def test_joint_limits_match_urdf(planner, hand):
