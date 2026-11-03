@@ -36,7 +36,7 @@ conda run -n ihm in-grasp-demo            # same as: python -m in_grasp.viz
 - **Result** shows the object's error to the goal before → after, the constraint violation, the solve time and the solver status.
 - Replans take 0.04–0.15 s with IPOPT and about 0.01 s with SNOPT. When the goal and T are unchanged, the previous plan seeds the next solve; otherwise the benchmark's two-stage solve runs.
 
-Options: `--variant {rr_const,rr_cost,ik_rigid,point_contact}`, `--goal ROW`, `--host`, `--port`, and `--replay` for the [replay viewer](#replay-viewer).
+Options: `--variant {rr_const,rr_cost,ik_rigid,point_contact}`, `--goal ROW`, `--host`, `--port`, `--replay` for the [replay viewer](#replay-viewer) and `--gait` for the [finger-gaiting viewer](#finger-gaiting-viewer).
 
 ## Planning from Python
 
@@ -112,6 +112,14 @@ This steps through Bala's stored benchmark trajectories, which came from his old
 
 Object meshes come from YCB `google_16k`. The default location is this workspace's `gepetto_solvers` checkout; set `IN_GRASP_YCB_ROOT` to point elsewhere. If a mesh is missing, only the object's axes are shown.
 
+## Finger-gaiting viewer
+
+```bash
+conda run -n ihm in-grasp-demo --gait     # option: --run banana_0
+```
+
+This plays Bala's recorded regrasp runs (ICRA 2018; `grasp_gaits/python/svd_r_*.p`, the 20 whose YCB meshes are available): each finger relocating in turn toward its target contact (green markers, fixed on the object), then an in-grasp move of the object, until every fingertip (orange) is within 1 cm of its target. The Result folder lists the per-iteration errors. With "Show: Planned", "Plan this run" plans the same regrasp with the ported loop (`in_grasp.gait`, needs the `_finger_gait` module and SNOPT) on a background thread and plays it; a plan takes minutes. The Plan folder chooses the relocation (his collision-free trajectory problem, or a single configuration as in his recorded runs) and the iteration cap.
+
 ## C++ core
 
 Bala's method sources (`../in_grasp_manipulation/src/problems/*.cpp`) are compiled unmodified, without ROS:
@@ -136,17 +144,17 @@ With `IN_GRASP_SNOPT_LIB` set when CMake configures, ctest also runs the smoke t
 | Path | Contents |
 |---|---|
 | `src/in_grasp/planner.py` | the planner API: `Planner`, `Request`, `SolverOptions`, `Result`, `PRESETS`, `plan_two_stage` |
-| `src/in_grasp/viz/` | `live.py` (the demo), `replay.py` (the replay viewer), `common.py` (shared scene and playback) |
+| `src/in_grasp/viz/` | `live.py` (the demo), `replay.py` (the replay viewer), `gait.py` (the finger-gaiting viewer), `common.py` (shared scene and playback) |
 | `src/in_grasp/bench.py`, `metrics.py` | the benchmark runner and its error metrics (port of `error_api.py`) |
 | `src/in_grasp/kinematics.py` | `HandModel` FK in `palm_link`, pose conventions, the planner's object-follows-thumb rule |
 | `src/in_grasp/data.py`, `objects.py`, `assets.py`, `paths.py` | benchmark CSVs and trajectories, YCB meshes, the URDF with vendored meshes, file locations |
-| `src/in_grasp/gait_data.py`, `collision.py`, `binvox.py`, `relocation.py`, `contact_in_grasp.py` | finger gaiting (M8, in progress): Bala's recorded gait runs, his FCL collision layer, 2018 finger relocation and gait-time in-grasp step (`_finger_gait`), object voxelisation |
+| `src/in_grasp/gait.py`, `gait_data.py`, `collision.py`, `binvox.py`, `relocation.py`, `contact_in_grasp.py` | finger gaiting (M8, in progress): the gait loop, Bala's recorded gait runs, his FCL collision layer, 2018 finger relocation and gait-time in-grasp step (`_finger_gait`), object voxelisation |
 | `src/in_grasp/fit_objects.py`, `sdf.py`, `object_placements.json` | per-grasp fit of each YCB mesh's pose in Bala's object frame, signed-distance grids, the fitted poses |
 | `src/in_grasp/_<variant>` | extension modules (built from `cpp/`) |
 | `cpp/` | planner shell, bindings, smoke test, vendored ll4ma pieces, SNOPT shim |
 | `scripts/` | `install_ppnf.sh` (SNOPT plugin), `build_snopt.sh` (SNOPT, outside the repo) |
 | `results/` | benchmark results |
-| `tests/` | pytest suite (108 tests; SNOPT and gait ones skip without them) |
+| `tests/` | pytest suite (118 tests; SNOPT and gait ones skip without them) |
 
 ## Known issues
 

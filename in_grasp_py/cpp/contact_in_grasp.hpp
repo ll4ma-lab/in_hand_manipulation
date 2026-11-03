@@ -5,17 +5,20 @@
 // object) should end inside each finger's reachable workspace. Variables: the joint configurations
 // u_1..u_T (u_0 = the start). Cost, as his: per step t < T the squared relaxed-rigidity terms
 // (finger position in the thumb frame, the y component of the orientation difference); at u_T the
-// L1 rigidity terms plus wp x the workspace term. Constraints: joint limits, |u_t+1 - u_t| <= 10.1.
+// L1 rigidity terms plus wp x the target term. Constraints: joint limits, |u_t+1 - u_t| <= 10.1.
 //
-// Changed with the user (decision log, 2026-11-03): the workspace term pulls each target that is
-// OUTSIDE its finger's (correctly oriented) workspace onto it, by the L1 distance to the workspace
-// surface; his code applied it to targets inside, through trimesh's sign and inverted meshes, and
-// only when more than 2 qualified. Gradients are central differences of this cost (his were
-// pseudo-inverse steering directions).
+// Changed with the user (decision log, 2026-11-03): the target term is the L1 distance from each
+// target to where its finger touches the object at the start (fixed in palm_link), i.e. the object
+// moves so the targets come to the fingers, the intent of the SVD rigid fit his gait loop computed
+// and never used. His term was the distance from the targets to reachable-workspace meshes,
+// applied, through trimesh's sign and inverted meshes, to targets inside them and only when more
+// than 2 qualified; the workspace distance is still reported. Gradients are central differences of
+// this cost (his were pseudo-inverse steering directions).
 #pragma once
 
 #include <array>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -44,6 +47,8 @@ struct ContactInGraspRequest
   Eigen::VectorXd init_joints;         // 16
   Eigen::Matrix4d object_pose = Eigen::Matrix4d::Identity();  // palm_link
   Eigen::Matrix<double, 4, 3> targets = Eigen::Matrix<double, 4, 3>::Zero();  // per finger, palm_link
+  // Where each finger touches the object now (palm_link); default: the fingertips at init_joints.
+  std::optional<Eigen::Matrix<double, 4, 3>> contacts;
   std::vector<int> fingers{0, 1, 2, 3};
   int T = 10;
   // His server's hard-coded [wp, wr, wo, wl, max_iter]; wr and wo are divided by T, as he did.
@@ -54,6 +59,8 @@ struct ContactInGraspResult
 {
   Eigen::MatrixXd joint_traj;           // (T+1) x 16, row 0 = init_joints
   Eigen::Matrix4d final_object_pose;    // thumb FK x the start offset
+  double contact_distance_start = 0;    // summed L1 distance of the targets to the contacts
+  double contact_distance_end = 0;
   double workspace_distance_start = 0;  // summed L1 distance of targets outside their workspaces
   double workspace_distance_end = 0;
   double solve_time = 0.0;

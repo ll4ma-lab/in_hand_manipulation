@@ -15,6 +15,7 @@ import time
 from typing import Callable, Iterable
 
 import numpy as np
+import trimesh
 import viser
 from viser.extras import ViserUrdf
 
@@ -105,16 +106,16 @@ class HandScene:
             )
 
     # ---------------- scene ----------------
-    def set_object(self, name: str, placement: np.ndarray) -> None:
-        """Object and goal-ghost meshes for benchmark object ``name``; ``placement`` is the mesh's
-        pose in the object frame (``objects.mesh_placement``)."""
+    def set_object(self, name: str, placement: np.ndarray, mesh: Callable[[], trimesh.Trimesh | None] | None = None) -> None:
+        """Object and goal-ghost meshes for benchmark object ``name`` (or from ``mesh()``, keyed by
+        ``name``); ``placement`` is the mesh's pose in the object frame (``objects.mesh_placement``)."""
         self.set_mesh_offset(placement)
         if self.mesh_name == name:
             return
         for h in self._mesh_handles:
             h.remove()
         self._mesh_handles = []
-        mesh = load_object_mesh(name)
+        mesh = mesh() if mesh is not None else load_object_mesh(name)
         if mesh is None:
             self.set_status(f"No YCB mesh for '{name}' (check IN_GRASP_YCB_ROOT); showing axes only", AMBER)
         else:

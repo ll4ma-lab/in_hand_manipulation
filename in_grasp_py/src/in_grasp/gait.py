@@ -3,16 +3,17 @@
 A port of ``grasp_gaits/python/automated_gait_planner.py`` (``get_gait_plan``): to move a grasp
 onto target contact points fixed on the object, repeat at most ``max_iterations`` times:
 1. relocate each finger, in a fixed order, toward its target (``relocation``; his loop used a
-   single-configuration relocation, this uses his 2018 collision-free trajectory problem);
+   single-configuration relocation, this uses his 2018 collision-free trajectory problem, seeded
+   toward the end configuration of a single-configuration solve: "two-stage", decision log);
 2. read the contacts: the object-mesh vertex nearest each fingertip;
 3. stop when every contact is within ``threshold`` (1 cm) of its target;
-4. otherwise move the object in-grasp toward bringing the targets into the fingers'
-   workspaces (``contact_in_grasp``), carry the targets with the object, and repeat.
+4. otherwise move the object in-grasp so the targets come to the contacts (``contact_in_grasp``;
+   the intent of his loop's SVD rigid fit), carry the targets with the object, and repeat.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
@@ -23,7 +24,7 @@ from .contact_in_grasp import ContactInGrasp
 from .kinematics import HandModel
 from .paths import snopt_library
 from .planner import SolverOptions
-from .relocation import FingerRelocation
+from .relocation import FingerRelocation, RelocationResult
 
 
 def default_options() -> SolverOptions:
@@ -88,6 +89,17 @@ class GaitPlanner:
         v = self._vertices[idx]
         return v @ object_pose[:3, :3].T + object_pose[:3, 3]
 
+    def relocate(self, q: np.ndarray, finger: int, target: np.ndarray, options: SolverOptions) -> RelocationResult:
+        """Two-stage: a single-configuration solve finds where the finger ends, then the trajectory
+        problem starts from the straight line in joint space to it (the time includes both)."""
+        end = self.relocation.plan(q, finger, target, T=1, options=options)
+        T = self.relocation_T
+        if T == 1:
+            return end
+        seed = q + np.linspace(0.0, 1.0, T + 1)[:, None] * (end.joint_traj[-1] - q)
+        r = self.relocation.plan(q, finger, target, T=T, options=options, initial_jtraj=seed)
+        return replace(r, solve_time=r.solve_time + end.solve_time)
+
     def plan(
         self,
         q: np.ndarray,
@@ -109,7 +121,7 @@ class GaitPlanner:
         while plan.iterations < max_iterations:
             self.relocation.set_object_pose(pose)
             for f in finger_order:
-                r = self.relocation.plan(q, f, targets[f], T=self.relocation_T, options=options)
+                r = self.relocate(q, f, targets[f], options)
                 q = r.joint_traj[-1].copy()
                 plan.segments.append(
                     GaitSegment("relocate", f, r.joint_traj, np.repeat(pose[None], len(r.joint_traj), axis=0),
@@ -125,7 +137,7 @@ class GaitPlanner:
             if (errors < threshold).all():
                 plan.converged = True
                 break
-            ig = self.in_grasp.plan(q, pose, targets, fingers=fingers, T=self.in_grasp_T, options=options)
+            ig = self.in_grasp.plan(q, pose, targets, contacts, fingers=fingers, T=self.in_grasp_T, options=options)
             new_pose = ig.final_object_pose
             object_poses = self.hand.object_trajectory(ig.joint_traj, pose)
             plan.segments.append(

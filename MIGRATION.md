@@ -25,7 +25,7 @@ is to run it from Python 3 and drive interactive [viser](https://viser.studio) d
 | M5 SNOPT + fidelity check | **done** | 2–4 d | SNOPT 7.5 via ppnf + our C-API shim reproduces all five benchmark methods within tolerance (relaxed-rigidity goal for goal, bit for bit); 0.01 s median solves |
 | M6 Polish | **done** | 1–2 d | Quickstart README, `in-grasp-demo` / `in-grasp-bench`, known limitations, tag `in-grasp-py-v0.1` |
 | M7 Object placement in the viewers | **done** | ~1 d | Per-grasp fit of each YCB mesh in Bala's object frame: contacts on the surface (≤ 0.25 mm), no hand penetration |
-| M8 Finger gaiting | not started | ~2–3 wk | Port the ICRA 2018 gait loop, the 2018 finger relocation (FCL collision) and the contact-target in-grasp step |
+| M8 Finger gaiting | in progress (G0–G3 done, G4 open) | ~2–3 wk | Port the ICRA 2018 gait loop, the 2018 finger relocation (FCL collision) and the contact-target in-grasp step |
 
 Rough total: 2.5–4 weeks for one developer.
 
@@ -607,6 +607,8 @@ Everything else (≈200 Python 2 files) stays untouched as legacy.
 | 2026-11-03 | Object distance visits octree boxes by AABB lower bound (exact) | The full loop over ~10⁴ boxes per link made relocation unusably slow |
 | 2026-11-03 | CMake prefers `$CONDA_PREFIX` and ignores the package registry | A ROS install's octomap 1.9 got mixed in and crashed the module at exit |
 | 2026-11-03 | `IN_GRASP_SNOPT_LIB` defaults to `~/.local/opt/snopt7/lib/libsnopt7_c_ppnf.so` when present | Where `build_snopt.sh` installs it; SNOPT works in the demo and bench without extra setup |
+| 2026-11-03 | Gait in-grasp step: the target term is the L1 distance from each target to where its finger touches the object at the start (palm_link); the workspace distance is only reported | User's choice (G4): with the workspace term the loop stalled once targets were inside the coarse workspace meshes; this is the intent of the SVD rigid fit his loop computed and never used |
+| 2026-11-03 | Gait relocation is two-stage: a single-configuration solve (T = 1) finds the end configuration, then his trajectory problem (T = 10) starts from the joint-space line to it | User's choice (G4): cold-started T = 10 relocations took up to 241 s and often ended infeasible |
 | 2026-11-02 | viser in-process (no middleware) | Purely kinematic, single process, simplest |
 | 2026-11-02 | Vendor ROS-stripped minimal copies of `ll4ma_kdl` / `ll4ma_opt_utils` pieces, recording upstream commits | Their catkin packaging can't be used without ROS; only ~5 files needed |
 | 2026-11-02 | Method `.cpp` files compiled unmodified from their original location | Single source of truth; fidelity |

@@ -1,12 +1,13 @@
-"""Bala's gait-time in-grasp step: move the object so target contacts reach the fingers'
-workspaces (MIGRATION.md M8, G3).
+"""Bala's gait-time in-grasp step: move the object so the target contacts come to the fingers
+(MIGRATION.md M8, G3/G4).
 
 A port of ``in_grasp_manipulation/python/in_grasp_sd_server.py`` and ``cost_relaxed_rigid_gait.py``
 (``in_grasp._finger_gait.ContactInGraspPlanner``; the formulation is in ``cpp/contact_in_grasp.hpp``).
 The object moves rigidly with the thumb; the other fingers keep their relaxed-rigidity offsets;
-at the end each target contact (fixed on the object) should lie in its finger's reachable
-workspace. The workspace term was changed with the user to pull targets that are outside a
-workspace onto it (his code, through trimesh's sign and inverted meshes, did not).
+at the end each target contact (fixed on the object) should be where its finger touched the object
+at the start. That target term replaces his distance to reachable-workspace meshes (changed with
+the user: his, through trimesh's sign and inverted meshes, didn't pull targets toward the fingers);
+the workspace distance is still reported.
 """
 
 from __future__ import annotations
@@ -32,6 +33,8 @@ BALA_WEIGHTS = (100.0, 10.0, 0.1, 0.0, 50.0)
 class ContactInGraspResult(SolverOutcome):
     joint_traj: np.ndarray  # (T+1, 16), row 0 = start
     final_object_pose: np.ndarray  # (4, 4), palm_link
+    contact_distance_start: float  # summed L1 distance (m) of the targets to the contacts
+    contact_distance_end: float
     workspace_distance_start: float  # summed L1 distance (m) of targets outside their workspaces
     workspace_distance_end: float
     solve_time: float
@@ -60,15 +63,20 @@ class ContactInGrasp:
         q: np.ndarray,
         object_pose: np.ndarray,
         targets: np.ndarray,
+        contacts: np.ndarray | None = None,
         fingers=(0, 1, 2, 3),
         T: int = 10,
         options: SolverOptions | None = None,
         weights=BALA_WEIGHTS,
     ) -> ContactInGraspResult:
+        """Move the object from ``object_pose`` so ``targets`` reach ``contacts`` (both (4, 3),
+        palm_link; contacts default to the fingertips at ``q``)."""
         req = self._ext.ContactInGraspRequest()
         req.init_joints = np.asarray(q, dtype=float).ravel()
         req.object_pose = np.asarray(object_pose, dtype=float)
         req.targets = np.asarray(targets, dtype=float).reshape(4, 3)
+        if contacts is not None:
+            req.contacts = np.asarray(contacts, dtype=float).reshape(4, 3)
         req.fingers = [int(f) for f in fingers]
         req.T = int(T)
         req.weights = [float(w) for w in weights]
@@ -78,6 +86,8 @@ class ContactInGrasp:
         return ContactInGraspResult(
             joint_traj=np.array(r.joint_traj),
             final_object_pose=np.array(r.final_object_pose),
+            contact_distance_start=r.contact_distance_start,
+            contact_distance_end=r.contact_distance_end,
             workspace_distance_start=r.workspace_distance_start,
             workspace_distance_end=r.workspace_distance_end,
             solve_time=r.solve_time,

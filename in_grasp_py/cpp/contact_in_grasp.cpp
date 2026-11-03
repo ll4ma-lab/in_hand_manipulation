@@ -77,6 +77,7 @@ struct ContactProblem
   std::vector<int> fingers;
   Eigen::Matrix4d f_T_o = Eigen::Matrix4d::Identity();  // object in the thumb-tip frame
   std::array<Eigen::Vector3d, 4> target_local{};        // targets in the object frame
+  std::array<Eigen::Vector3d, 4> contacts{};            // contacts at the start, palm_link
   std::array<Eigen::Vector3d, 4> finger_dist{};         // finger tip in the thumb frame at u0
   std::array<Eigen::Vector3d, 4> orient_rig{};          // rpy(thumb) - rpy(finger) at u0
   double wp = 0, wr = 0, wo = 0;
@@ -113,7 +114,22 @@ struct ContactProblem
     return l;
   }
 
-  // Summed L1 distance of targets outside their finger's workspace (the fixed workspace term).
+  Eigen::Vector3d target(const Eigen::Matrix4d &obj, int k) const
+  {
+    return obj.block<3, 3>(0, 0) * target_local[k] + obj.block<3, 1>(0, 3);
+  }
+
+  // The target term: summed L1 distance of the targets (moving with the object) to the contacts.
+  double contact_distance(const Eigen::VectorXd &q) const
+  {
+    Eigen::Matrix4d obj = fk(q, kThumb) * f_T_o;
+    double d = 0.0;
+    for (int k : fingers)
+      d += (target(obj, k) - contacts[k]).lpNorm<1>();
+    return d;
+  }
+
+  // Summed L1 distance of targets outside their finger's workspace (reported only).
   double workspace_distance(const Eigen::VectorXd &q) const
   {
     Eigen::Matrix4d obj = fk(q, kThumb) * f_T_o;
@@ -123,7 +139,7 @@ struct ContactProblem
       const DistanceGrid &grid = (*workspaces)[k];
       if (grid.empty())
         continue;
-      Eigen::Vector3d n = obj.block<3, 3>(0, 0) * target_local[k] + obj.block<3, 1>(0, 3), g;
+      Eigen::Vector3d n = target(obj, k), g;
       double d = grid.eval(n, &g);
       if (d > 0.0 && g.norm() > 0.0)
         off += d * g.normalized().lpNorm<1>();  // |n - v|_1 with v the nearest workspace point
@@ -131,12 +147,12 @@ struct ContactProblem
     return off;
   }
 
-  // final_cost(): wp x workspace term + L1 position and squared orientation rigidity.
+  // final_cost(): wp x target term + L1 position and squared orientation rigidity.
   double final_cost(const Eigen::VectorXd &q) const
   {
     Eigen::Vector3d a, b;
     Eigen::Matrix4d inv_thumb = fk(q, kThumb, &a).inverse();
-    double l = wp * workspace_distance(q);
+    double l = wp * contact_distance(q);
     for (int i : fingers)
     {
       if (i == kThumb)
@@ -309,7 +325,9 @@ ContactInGraspResult ContactInGraspPlanner::plan(const ContactInGraspRequest &re
   {
     Eigen::Vector3d t = req.targets.row(k).transpose();
     p.target_local[k] = o_T_p.block<3, 3>(0, 0) * t + o_T_p.block<3, 1>(0, 3);
-    Eigen::Matrix4d T_mat = thumb0.inverse() * p.fk(req.init_joints, k, &b);
+    Eigen::Matrix4d tip = p.fk(req.init_joints, k, &b);
+    p.contacts[k] = req.contacts ? Eigen::Vector3d(req.contacts->row(k).transpose()) : tip.block<3, 1>(0, 3);
+    Eigen::Matrix4d T_mat = thumb0.inverse() * tip;
     p.finger_dist[k] = T_mat.block<3, 1>(0, 3);
     p.orient_rig[k] = a - b;
   }
@@ -372,6 +390,7 @@ ContactInGraspResult ContactInGraspPlanner::plan(const ContactInGraspRequest &re
   ContactInGraspResult res;
   res.solver = opts.solver;
   res.initial_cost = prob.fitness(x_in)[0];
+  res.contact_distance_start = p.contact_distance(req.init_joints);
   res.workspace_distance_start = p.workspace_distance(req.init_joints);
   pagmo::population pop_res;
   {
@@ -398,6 +417,7 @@ ContactInGraspResult ContactInGraspPlanner::plan(const ContactInGraspRequest &re
     res.joint_traj.row(t) = p.step(x_best, t).transpose();
   Eigen::VectorXd q_end = res.joint_traj.bottomRows<1>().transpose();
   res.final_object_pose = p.fk(q_end, kThumb) * p.f_T_o;
+  res.contact_distance_end = p.contact_distance(q_end);
   res.workspace_distance_end = p.workspace_distance(q_end);
   return res;
 }

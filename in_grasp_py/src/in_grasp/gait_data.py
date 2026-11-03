@@ -93,7 +93,10 @@ class GaitState:
     object_pose: np.ndarray  # (4, 4) in palm_link
     joints: np.ndarray  # (16,)
     targets: np.ndarray  # (4, 3) desired contacts, palm_link
-    contacts: np.ndarray  # (4, 3) current contacts (nearest mesh vertex to each fingertip)
+    # (4, 3) contacts (nearest mesh vertex to each fingertip) as his loop last read them: at the start
+    # and before each in-grasp move (stored from the in-grasp state on, not moved with the object).
+    # They match this state's joints only at the start; the final errors are for the final joints.
+    contacts: np.ndarray
     solve_time: float = 0.0
 
 
