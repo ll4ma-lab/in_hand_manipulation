@@ -52,3 +52,22 @@ def test_contacts_are_mesh_vertices_near_the_fingertips(run, plan):
     gp, _ = plan
     c = gp.contacts(run.start.joints, run.start.object_pose)
     np.testing.assert_allclose(c, run.start.contacts, atol=1e-6)  # his recorded contacts
+
+
+def test_rejected_relocations_keep_the_finger(run, plan, monkeypatch):
+    from dataclasses import replace
+
+    gp, _ = plan
+    real = gp.relocate
+
+    def failing(q, f, target, options):  # every relocation "succeeds" only for the thumb
+        r = real(q, f, target, options)
+        return r if f == 3 else replace(r, feasible=False)
+
+    monkeypatch.setattr(gp, "relocate", failing)
+    monkeypatch.setattr(gp, "reject_failed_relocations", True)
+    p = gp.plan(run.start.joints, run.start.object_pose, run.start.targets, max_iterations=1)
+    for s in p.segments[:3]:
+        assert s.status.startswith("rejected") and not s.feasible
+        np.testing.assert_array_equal(s.joint_traj[-1], run.start.joints)
+    assert not p.segments[3].status.startswith("rejected")

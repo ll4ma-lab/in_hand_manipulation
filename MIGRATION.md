@@ -25,7 +25,7 @@ is to run it from Python 3 and drive interactive [viser](https://viser.studio) d
 | M5 SNOPT + fidelity check | **done** | 2–4 d | SNOPT 7.5 via ppnf + our C-API shim reproduces all five benchmark methods within tolerance (relaxed-rigidity goal for goal, bit for bit); 0.01 s median solves |
 | M6 Polish | **done** | 1–2 d | Quickstart README, `in-grasp-demo` / `in-grasp-bench`, known limitations, tag `in-grasp-py-v0.1` |
 | M7 Object placement in the viewers | **done** | ~1 d | Per-grasp fit of each YCB mesh in Bala's object frame: contacts on the surface (≤ 0.25 mm), no hand penetration |
-| M8 Finger gaiting | in progress (G0–G3 done, G4 open) | ~2–3 wk | Port the ICRA 2018 gait loop, the 2018 finger relocation (FCL collision) and the contact-target in-grasp step |
+| M8 Finger gaiting | in progress (G0–G3, G5 done; G4 open) | ~2–3 wk | Port the ICRA 2018 gait loop, the 2018 finger relocation (FCL collision) and the contact-target in-grasp step |
 
 Rough total: 2.5–4 weeks for one developer.
 
@@ -410,6 +410,7 @@ Checkpoints: G0 ground truth (his 20 usable recorded runs `grasp_gaits/python/sv
 - [x] His baseline on the 20: 12 stopped below 1 cm (banana 5/5, soft_scrub 4/5, sugar_box 2/5, mustard_bottle 1/5); 8 hit the 10-iteration cap.
 - [x] `ll4ma_collision_wrapper` at its 2018-04-12 commit `391e5e6` (the version his 2018 relocation used) fetched from Bitbucket for the port: `libs/fcl/collision_checker` (FCL + octomap; ROS only in its header), `pcl_add/pcl_eigen_conversion` (binvox → octree via PCL). Its `package.xml` declares no license (`TODO`).
 - Tests: `tests/test_gait_data.py`.
+- **Recorded contacts are as his loop last read them** (found in G5): the contacts stored with each state are the start's, then from each in-grasp state on the ones read just before that in-grasp move (not moved with the object). They match a state's joints only at the start; the final errors are for the final joints (recomputing the nearest vertices reproduces them exactly). The G3 test fixture used the stale ones until G4/G5.
 
 **G1 Collision layer: done (2026-11-03).**
 - [x] Vendored Bala's 2018 FCL collision layer without ROS (provenance and every change in `cpp/third_party/ll4ma/README.md`): `fcl_ccheck::handEnv` (`in_hand_collision_lib@15c9c78`) on `ll4ma_collision_wrapper@391e5e6`'s `collisionChecker` (URDF collision primitives → FCL shapes; object binvox → octomap octree → FCL boxes; libccd signed distance, negative when penetrating). Static library `ll4ma_collision`; Python access through the new module `in_grasp._finger_gait` (`HandEnv`) and `in_grasp.collision.HandCollision`.
@@ -449,12 +450,29 @@ His gait-time in-grasp solver (`in_grasp_manipulation/python/in_grasp_sd_server.
 - Building the four workspace grids (4 mm, 12 cm margin) takes ~50 s once; they are cached.
 
 **G4 Gait loop: implemented, convergence open (2026-11-03).**
-- [x] `gait.py` (`GaitPlanner`, `GaitPlan`): port of `automated_gait_planner.py`'s loop: relocate fingers in a given order (his runs: [0,1,2,3], sugar_box [3,2,1,0]) toward their targets (G2), contacts = the mesh vertex nearest each fingertip (reproduces his recorded contacts exactly), stop when all are within 1 cm, otherwise the in-grasp step (G3) on fingers [0,1,2,3] (his `f_index`), targets carried with the object, at most 10 iterations. His `rigid_transform` desired pose is not computed: his in-grasp server ignored it.
-- Tests (`tests/test_gait.py`): one iteration's mechanics (segments chain, a relocation moves one finger and not the object, contacts).
+- [x] `gait.py` (`GaitPlanner`, `GaitPlan`): port of `automated_gait_planner.py`'s loop: relocate fingers in a given order (his runs: [0,1,2,3], sugar_box [3,2,1,0]) toward their targets (G2), contacts = the mesh vertex nearest each fingertip (reproduces his recorded contacts exactly), stop when all are within 1 cm, otherwise the in-grasp step (G3) on fingers [0,1,2,3] (his `f_index`), targets carried with the object, at most 10 iterations.
+- [x] User's choices after the first attempt (decision log): the in-grasp step's target term pulls each target to where its finger touches the object (the intent of his unused SVD rigid fit); relocation is two-stage (a T = 1 solve, then T = 10 from the joint-space line to its end).
+- [x] `reject_failed_relocations` (off by default; his loop applied every result): keep a finger in place when its relocation ends infeasible or farther from its target than it started.
+- [x] `gait_bench.py` (G6 runner): `python -m in_grasp.gait_bench --out … --jobs N`, `--compare`; his outcomes next to ours.
+- Tests: `tests/test_gait.py` (one iteration's mechanics, the guard), `tests/test_gait_bench.py`.
 - **Does not converge yet** on his banana run 0 (his: 6 iterations, 85 s, final [0.1, 0.0, 2.3, 5.3] mm):
-  - with his 2018 trajectory relocation (T = 10): 3 iterations in 548 s, errors [23.2, 38.0, 33.4, 9.3] mm; relocations take up to 241 s and often end infeasible (SNOPT INFO 41 / 3) under his non-smooth collision constraints;
-  - with single-configuration relocation (T = 1, as his recorded runs effectively used): fast, but stalls at [6.2, 26.3, 29.4, 7.9] mm from iteration 2: the in-grasp step stops moving the object (INFO 41 in 0.02 s) once every target is inside its finger's workspace mesh, a coarse envelope, while the fingers still can't reach the targets on the object's surface. His original step kept moving the object (semi-randomly, see G3) and his runs converged 12/20.
-- Asked the user how the in-grasp step should drive convergence.
+
+  | relocation | in-grasp target term | result |
+  |---|---|---|
+  | T = 10 (cold) | workspace (G3) | 3 iterations in 548 s, [23.2, 38.0, 33.4, 9.3] mm |
+  | T = 1 | workspace (G3) | stalls at [6.2, 26.3, 29.4, 7.9] mm from iteration 2 (the step stops once targets are inside the coarse workspace meshes) |
+  | T = 1 | contacts | 10 iterations, 641 s, final [11.5, 18.8, 23.4, 4.8] mm; errors oscillate (best [7.7, 29.7, 15.1, 5.6]) |
+  | two-stage T = 10 | contacts | ≥ 6 iterations, oscillating 5–45 mm per finger |
+  | T = 1 + guard | contacts | plateaus near [7, 14, 16, 5] mm from iteration 2; most relocations rejected |
+
+- **Why: his 2018 relocation problem.** Its collision constraint per time step is the *sum of violations* (`Σ|s_d|` over violating links), which is 0 with a zero "gradient" everywhere feasible, so at every feasible point SNOPT sees an active constraint with no gradient; the supplied gradients are steering directions `sign(s_d)·J·(p₂−p₁)`, not derivatives. About 40 % of relocations end at SNOPT INFO 3/13/32/41, some infeasible, some feasible but farther from the target than they started. The latter happen when the start violates his final-step constraints (tip in contact, links 1–2 clear): the in-grasp step lets fingers slide up to ~20 mm relative to the thumb (his weights), so a finger can leave contact or sink in. Relocations take 0.1–165 s.
+- **His recorded runs didn't use that problem.** `automated_gait_planner.py` called `/regrasp_planner/relocate_finger` (`RelocateFingerKin`), served by `grasp_gaits/python/relocate_finger_kinematic_server.py`: a single configuration minimising the L1 distance from the fingertip to the target with SNOPT, subject only to a "stability" constraint (thumb y within 1 mm of the index/middle tips' mean y); no collision, no contact, the object mesh unused. His fingers pass through the object.
+- **Proxy check** (plain fingertip IK, no collision, without his stability constraint): banana_0 and sugar_box_0 reach every target in the first round (no in-grasp move needed); mustard_bottle_0 and soft_scrub_0 don't converge in 10 iterations (his: 8 and 6). So his stability constraint is what made his loop need in-grasp moves, and a like-for-like G6 comparison needs his kinematic relocation.
+- Asked the user how relocation should work in the loop.
+
+**G5 Viewer: done (2026-11-03).**
+- [x] `viz/gait.py`, `in-grasp-demo --gait [--run banana_0]`: plays his recorded runs (each recorded single configuration interpolated from the previous one) with the targets (green, riding with the object) and fingertips (orange), a caption per segment and his per-iteration error table; "Plan this run" plans the selected run with the ported loop on a background thread (relocation T and iteration cap selectable) and plays the plan. `HandScene.set_object` takes any mesh.
+- Tests (`tests/test_viz_gait.py`): recorded frames hit every recorded state; planned frames carry the targets with the object; the GUI's run, source and plan controls (planning stubbed).
 
 ### Future work
 Tracked here; not scheduled.
@@ -651,3 +669,4 @@ Everything else (≈200 Python 2 files) stays untouched as legacy.
 - 2026-11-03: M8 G1: Bala's 2018 FCL collision layer vendored (ROS/PCL-free), `in_grasp._finger_gait.HandEnv`, `collision.py`, `binvox.py`; conda-forge fcl + octomap; FCL nearest-point frame and ROS-octomap mix-up fixed.
 - 2026-11-03: M8 G2: his 2018 finger relocation (vendored verbatim) behind a port of his service, `in_grasp.relocation`; FCL 0.7 EPA crash and the per-box loop's cost worked around without changing results.
 - 2026-11-03: M8 G3: his contact-target in-grasp step ported (`contact_in_grasp`) with the workspace term fixed per the user; targets now move toward the workspaces.
+- 2026-11-03: M8 G4/G5: in-grasp target term pulls targets to the contacts and two-stage relocation (user's choices); still not converging; found that his recorded runs used a kinematic relocation without collision (`relocate_finger_kinematic_server.py`). Gait viewer `in-grasp-demo --gait`; recorded contacts are as last read; `gait_bench.py`.

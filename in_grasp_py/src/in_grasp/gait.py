@@ -69,7 +69,16 @@ class GaitPlan:
 
 
 class GaitPlanner:
-    def __init__(self, mesh_path: Path, relocation_T: int = 10, in_grasp_T: int = 10, octree_resolution: float = 0.002):
+    def __init__(
+        self,
+        mesh_path: Path,
+        relocation_T: int = 10,
+        in_grasp_T: int = 10,
+        octree_resolution: float = 0.002,
+        reject_failed_relocations: bool = False,
+    ):
+        """``reject_failed_relocations`` keeps a finger where it is when its relocation ends
+        infeasible or farther from its target than it started (his loop applied every result)."""
         self.mesh_path = Path(mesh_path)
         mesh = trimesh.load(self.mesh_path, force="mesh")
         self._vertices = np.asarray(mesh.vertices)
@@ -80,6 +89,7 @@ class GaitPlanner:
         self.hand = HandModel()
         self.relocation_T = relocation_T
         self.in_grasp_T = in_grasp_T
+        self.reject_failed_relocations = reject_failed_relocations
 
     def contacts(self, q: np.ndarray, object_pose: np.ndarray) -> np.ndarray:
         """His get_hand_contacts: the mesh vertex nearest each fingertip, in palm_link."""
@@ -122,10 +132,15 @@ class GaitPlanner:
             self.relocation.set_object_pose(pose)
             for f in finger_order:
                 r = self.relocate(q, f, targets[f], options)
-                q = r.joint_traj[-1].copy()
+                traj, status = r.joint_traj, r.status_text
+                if self.reject_failed_relocations:
+                    before = np.linalg.norm(self.relocation.fingertip(q, f) - targets[f])
+                    if not r.feasible or np.linalg.norm(r.final_tip - targets[f]) > before:
+                        traj, status = np.stack([q, q]), f"rejected ({status})"
+                q = traj[-1].copy()
                 plan.segments.append(
-                    GaitSegment("relocate", f, r.joint_traj, np.repeat(pose[None], len(r.joint_traj), axis=0),
-                                targets.copy(), r.solve_time, r.status_text, r.feasible)
+                    GaitSegment("relocate", f, traj, np.repeat(pose[None], len(traj), axis=0), targets.copy(),
+                                r.solve_time, status, r.feasible)
                 )  # fmt: skip
                 plan.total_time += r.solve_time
                 if progress:
