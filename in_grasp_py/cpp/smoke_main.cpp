@@ -62,10 +62,14 @@ int main(int argc, char **argv)
     req.desired_object_pose = pose6(0.1024474138, 0.0450617257, 0.0158757105,
                                     -0.1002139316, 0.3597762554, -0.1055794574);
     req.fingers = {0, 1, 3};
-    const std::vector<double> rr{0.001, 0.05, 1.0, 0.01, 0.4};  // generate_in_grasp.py "rr"
+    // generate_in_grasp.py presets; each benchmark method ran with its own ("rr" for the rr variants).
+    const std::string variant = in_grasp::Planner::variant();
+    const std::vector<double> preset = variant == "ik_rigid"        ? std::vector<double>{0.1, 0.1, 1.0, 0.0, 0.4}
+                                       : variant == "point_contact" ? std::vector<double>{0.0, 0.05, 1.0, 0.0, 0.4}
+                                                                    : std::vector<double>{0.001, 0.05, 1.0, 0.01, 0.4};
 
     // Stage 1: T=1, no smoothing term, loose velocity limit.
-    req.weights = rr;
+    req.weights = preset;
     req.weights[3] = 0.0;
     req.weights[4] = 10.5;
     req.T = 1;
@@ -73,7 +77,7 @@ int main(int argc, char **argv)
     report("T=1", r1);
 
     // Stage 2: T=10 seeded with the stage-1 final joints.
-    req.weights = rr;
+    req.weights = preset;
     req.T = 10;
     req.final_joints = r1.joint_traj.bottomRows<1>().transpose();
     in_grasp::Result r2 = planner.plan(req, opts);

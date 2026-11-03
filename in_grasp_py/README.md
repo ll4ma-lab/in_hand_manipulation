@@ -55,7 +55,9 @@ Object meshes come from YCB `google_16k`. The default location is this workspace
 | `viz/replay.py` | the replay viewer |
 | `viz/common.py` | scene (hand, object, goal ghost, fingertips, path, status line) and playback shared by both |
 | `planner.py` | the planner API: `Planner`, `Request`, `SolverOptions`, `Result`, `PRESETS`, `plan_two_stage` |
-| `_rr_const`, `_rr_cost` | extension modules, one per method variant (built from `cpp/`) |
+| `metrics.py` | the benchmark's error metrics (port of `error_api.py`) |
+| `bench.py` | the benchmark runner and comparison with Bala's results |
+| `_rr_const`, `_rr_cost`, `_ik_rigid`, `_point_contact` | extension modules, one per method variant (built from `cpp/`) |
 
 ## Planning from Python (M3)
 
@@ -96,7 +98,7 @@ Bala's method sources (`../in_grasp_manipulation/src/problems/*.cpp`) are compil
 - `cpp/planner.{hpp,cpp}` is a port of the ROS service handler.
 - `cpp/bindings.cpp` is the pybind11 module, compiled once per variant.
 
-Each method variant (`rr_const`, `rr_cost`) is built into its own library and extension module. `pip install` (above) is the normal way to build; the standalone CMake build below also runs the C++ smoke tests.
+Each method variant (`rr_const`, `rr_cost`, and the benchmark baselines `ik_rigid`, `point_contact`) is built into its own library and extension module. `pip install` (above) is the normal way to build; the standalone CMake build below also runs the C++ smoke tests.
 
 ```bash
 conda env create -f environment.yml          # env "ihm" (conda-forge: pagmo+IPOPT, KDL, urdfdom, GCC)
@@ -106,10 +108,39 @@ conda run -n ihm ctest --test-dir build --output-on-failure    # smoke tests + "
 conda run -n ihm build/in_grasp_smoke_rr_const                 # plans benchmark goal #0 with IPOPT
 ```
 
-SNOPT, the solver Bala used, goes through `pagmo_plugins_nonfree`. That plugin isn't on conda-forge, so build it into the env with:
+### SNOPT
+
+SNOPT, the solver Bala used, is licensed: its source and binaries stay outside this repo. Two pieces are needed:
+
+1. **SNOPT itself.** `scripts/build_snopt.sh` builds the distribution zip (SNOPT 7.5-1.4, `~/Downloads/snopt7.zip`) into `~/.local/opt/snopt7` with the env's compilers:
+   ```bash
+   conda activate ihm && bash scripts/build_snopt.sh            # [snopt7.zip] [prefix]
+   export IN_GRASP_SNOPT_LIB=$HOME/.local/opt/snopt7/lib/libsnopt7_c.so
+   ```
+2. **The pagmo plugin**, `pagmo_plugins_nonfree`, which isn't on conda-forge. Build it into the env, then reinstall the package (CMake prints `SNOPT support ON`):
+   ```bash
+   conda activate ihm && bash scripts/install_ppnf.sh
+   pip install --no-build-isolation -e .
+   ```
+
+Then `SolverOptions(solver="snopt")`, the demo's Solver folder, or `python -m in_grasp.bench --solver snopt` use it. Without the plugin, everything runs with IPOPT. The state of the SNOPT path (the plugin's C API vs SNOPT 7.5's bundled C interface) is tracked in MIGRATION.md M5.
+
+## Benchmark (M5)
+
+`in_grasp.bench` reruns Bala's benchmark (`in_grasp_manipulation/scripts/generate_in_grasp.py`): the 100 goals of `relaxed-rigidity.csv`, two-stage solve, for each method. It writes the columns of his results file `in_grasp_manipulation/scripts/in_grasp_bih` and compares against it:
 
 ```bash
-conda activate ihm && bash scripts/install_ppnf.sh
+conda run -n ihm python -m in_grasp.bench --out ipopt.csv          # all 5 methods, IPOPT (~15 min)
+conda run -n ihm python -m in_grasp.bench --methods relaxed-rigidity --rows 0 1 2
+conda run -n ihm python -m in_grasp.bench --compare ipopt.csv      # markdown table vs in_grasp_bih
 ```
 
-Then re-run CMake; it prints `SNOPT support ON`. The SNOPT library itself (`libsnopt7_c.so`) is licensed: build it outside the repo (MIGRATION.md M5) and pass its path at runtime. Without the plugin, the planner builds with IPOPT only.
+| Method | Variant | Weights preset |
+|---|---|---|
+| relaxed-rigidity | `rr_cost` | `rr` |
+| relaxed-position-orientation | `rr_cost` | `rpo` |
+| relaxed-position | `rr_cost` | `rp` |
+| ik-rigid | `ik_rigid` | `ik` |
+| point-contact | `point_contact` | `pc` |
+
+`P_err` is the final object position error (m); `O_err` is the benchmark's quaternion distance (`metrics.py`), not an angle.

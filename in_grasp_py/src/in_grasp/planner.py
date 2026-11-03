@@ -29,7 +29,7 @@ import numpy as np
 
 from .paths import PLANNER_URDF
 
-VARIANTS = ("rr_const", "rr_cost")
+VARIANTS = ("rr_const", "rr_cost", "ik_rigid", "point_contact")
 DEFAULT_VARIANT = "rr_const"
 NUM_JOINTS = 16
 THUMB = 3
@@ -68,7 +68,7 @@ IPOPT_STATUS = {
     -102: "Insufficient_Memory",
     -199: "Internal_Error",
 }
-# SNOPT 7 INFO codes a solve can end with (SNOPT 7.4 src/sn04wrap.f)
+# SNOPT 7 INFO codes a solve can end with (SNOPT 7.5 src/sn04wrap.f)
 SNOPT_STATUS = {
     1: "optimality conditions satisfied",
     2: "feasible point found",
@@ -176,7 +176,7 @@ class SolverOptions:
     solver: str = "ipopt"  # "ipopt" | "snopt"
     # full path to libsnopt7_c.so; defaults to $IN_GRASP_SNOPT_LIB
     snopt_library: str | None = field(default_factory=lambda: os.environ.get("IN_GRASP_SNOPT_LIB"))
-    snopt_minor_version: int = 4  # SNOPT 7.x; 2..6 share one C API (7.4-1.1 is in hand)
+    snopt_minor_version: int = 5  # SNOPT 7.x; 2..6 share one C API (7.5-1.4 is in hand)
     time_limit: float = 0.0  # seconds, <= 0 means none
     max_iterations: int = 500  # SNOPT major iterations / IPOPT max_iter
     seed: int = 0  # population seed; matters only with initialize_opt=False

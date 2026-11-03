@@ -22,7 +22,7 @@ dependencies:
   - libboost-devel
   - tbb-devel
   # pagmo_plugins_nonfree and kdl_parser are not on conda-forge: built/vendored by the CMake build (M2)
-  # SNOPT 7.4 build (M5): needs a Fortran compiler; SNOPT itself is never installed from here
+  # SNOPT 7.5 build (M5, scripts/build_snopt.sh): needs a Fortran compiler; SNOPT itself is never installed from here
   - fortran-compiler
   # python
   - numpy

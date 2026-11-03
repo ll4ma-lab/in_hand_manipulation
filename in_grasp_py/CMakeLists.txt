@@ -80,9 +80,11 @@ function(add_variant name method_src)
   endif()
 endfunction()
 
-set(IN_GRASP_VARIANTS rr_const rr_cost)
-add_variant(rr_const in_grasp_rr_const.cpp)          # live method (in_grasp_server's default)
-add_variant(rr_cost methods/in_grasp_rr_cost.cpp)    # used for the benchmark
+set(IN_GRASP_VARIANTS rr_const rr_cost ik_rigid point_contact)
+add_variant(rr_const in_grasp_rr_const.cpp)                    # live method (in_grasp_server's default)
+add_variant(rr_cost methods/in_grasp_rr_cost.cpp)              # used for the benchmark
+add_variant(ik_rigid methods/in_grasp_ik_rigid.cpp)            # benchmark baseline "ik-rigid"
+add_variant(point_contact methods/in_grasp_point_contact.cpp)  # benchmark baseline "point-contact"
 
 if(IN_GRASP_BUILD_PYTHON)
   find_package(Python 3.10 REQUIRED COMPONENTS Interpreter Development.Module)

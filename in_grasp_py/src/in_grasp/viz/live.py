@@ -39,6 +39,8 @@ WEIGHT_LABELS = (
 )
 WEIGHT_STEPS = (0.001, 0.001, 0.1, 0.001, 0.05)
 SUBSTEPS = 8  # animation frames per planned step (linear joint interpolation)
+# The benchmark baselines ran with their own weights (generate_in_grasp.py); selecting one picks them.
+VARIANT_PRESETS = {"ik_rigid": "ik", "point_contact": "pc"}
 
 
 class LatestWins:
@@ -321,6 +323,8 @@ def run_live(
         snopt = get_planner(gui_variant.value).has_snopt
         gui_solver.options = ["ipopt", "snopt"] if snopt else ["ipopt"]
         gui_snopt_lib.visible = snopt
+        if gui_variant.value in VARIANT_PRESETS:
+            gui_preset.value = VARIANT_PRESETS[gui_variant.value]
 
     syncing = {"weights": False}
 

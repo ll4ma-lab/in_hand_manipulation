@@ -64,7 +64,7 @@ struct SolverOptions
 {
   std::string solver = "ipopt";      // "ipopt" | "snopt"
   std::string snopt_library;         // full path to libsnopt7_c.so
-  unsigned snopt_minor_version = 4;  // 7.x; 2..6 share one C API, 7 is the newer one
+  unsigned snopt_minor_version = 5;  // 7.x (7.5-1.4 is in hand); 2..6 share one C API, 7 is the newer one
   double time_limit = 0.0;           // seconds, <= 0 means none
   int max_iterations = 500;          // SNOPT major iterations / IPOPT max_iter
   unsigned seed = 0;                 // population seed (matters only with initialize_opt=false)

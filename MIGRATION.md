@@ -22,7 +22,7 @@ is to run it from Python 3 and drive interactive [viser](https://viser.studio) d
 | M2 ROS-free C++ core | **done** | 3–5 d | ROS-free build, `rr_const`/`rr_cost`; IPOPT plans goal #0 to 3.0 mm / 1.5° in 0.26 s; ctest 3/3 |
 | M3 Python 3 bindings | **done** | 2–3 d | `from in_grasp import Planner`; IPOPT plans all 100 benchmark goals (`rr_const`, median 0.14 s); 59 tests pass |
 | M4 Live viser demo | **done** | 3–4 d | `python -m in_grasp.viz`: drag the goal, replan in 0.04–0.15 s (warm start / two-stage), animate; 71 tests pass |
-| M5 SNOPT + fidelity check | not started | 2–4 d | SNOPT 7.4-1.1 source available (`~/Downloads/snopt7.zip`), not built |
+| M5 SNOPT + fidelity check | **in progress** | 2–4 d | SNOPT 7.5 built (`scripts/build_snopt.sh`), toy problems solve; `bench.py` with IPOPT matches Bala's relaxed-rigidity results; SNOPT runs wait on ppnf (user) |
 | M6 Polish | not started | 1–2 d | |
 
 Rough total: 2.5–4 weeks for one developer.
@@ -92,6 +92,8 @@ in_grasp_py/
   environment.yml         # conda-forge env (see §5)
   CMakeLists.txt          # add_variant(<name> <method .cpp>) → one library + extension per variant  [M2, M3]
   scripts/install_ppnf.sh # builds pagmo_plugins_nonfree into the env (SNOPT plugin)                      [M2]
+  scripts/build_snopt.sh  # builds licensed SNOPT from its zip into ~/.local/opt/snopt7 (outside the repo)  [M5]
+  results/                # benchmark result CSVs (bench.py)                                              [M5]
   cpp/
     third_party/ll4ma/    # vendored minimal copies, ROS removed; provenance + changes in its README      [M2]
       include/ll4ma_kdl/{debug.h,manipulator_kdl/robot_kdl.h}       # ll4ma_kdl main@78fa833
@@ -113,8 +115,8 @@ in_grasp_py/
     objects.py            # benchmark object name → YCB mesh (+ per-object corrections)     [M1]
     viz/                  # viser apps: common.py (shared scene + playback) [M4], replay.py [M1], live.py [M4]
     planner.py            # Python API: dataclasses, presets, two-stage plan helper, solve lock  [M3]
-    metrics.py            # port of in_hand_manipulation_data/scripts/error_api.py
-    bench.py              # port of in_grasp_manipulation/scripts/generate_in_grasp.py loop
+    metrics.py            # port of in_hand_manipulation_data/scripts/error_api.py  [M5]
+    bench.py              # port of in_grasp_manipulation/scripts/generate_in_grasp.py loop  [M5]
   tests/
 ```
 
@@ -207,7 +209,7 @@ PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 conda run -n ihm python -m pytest -q
     - `T < 1`;
     - bad `final_joints` / `initial_jtraj` shapes;
     - an unknown solver, or SNOPT requested without support or a library path.
-  - [x] The SNOPT library path is a parameter: the full path of `libsnopt7_c.so`, plus `snopt_minor_version`, which defaults to 4.
+  - [x] The SNOPT library path is a parameter: the full path of `libsnopt7_c.so`, plus `snopt_minor_version`, which defaulted to 4 (5 since M5, when the source turned out to be SNOPT 7.5).
   - [x] Time limit: SNOPT `Time limit`, IPOPT `max_wall_time`. It's off by default (`time_limit <= 0`).
   - [x] Metrics are in `Result`. `time_from_start` was dropped: the original never set it (timing came from `trajectory_smoothing`), so playback timing is left to the viewer.
   - [x] New fix: the start point is clamped to the joint limits (see findings).
@@ -308,26 +310,50 @@ conda run -n ihm python -m in_grasp.viz --replay         # the M1 replay viewer
 - **Seeding while dragging** (goal #0, #40, #80; 15 random 2 mm / 1° goal moves each, `rr_const`, IPOPT): warm start from the previous plan takes 0.04–0.06 s median against 0.12–0.16 s for the two-stage solve, with the same accuracy (all feasible). Seeding a single solve with the grasp alone is slowest (0.37 s). Hence warm start when possible, two-stage otherwise.
 - viser 1.1 reports a whole gizmo drag through one `on_update` callback with `event.phase` (`start` / `update` / `end`); `on_drag_start` / `on_drag_end` are deprecated.
 
-### M5 SNOPT + fidelity check (2–4 d; SNOPT source in hand, not yet built)
-SNOPT source: `/home/joe/Downloads/snopt7.zip` is **SNOPT 7.4-1.1** (Gill & Wong, Jan 2015; ChangeLog through 2015-12). It is a source distribution only (Fortran + `interfaces/` C/C++ API), with no prebuilt libraries and no license file. Bala's `ll4ma_opt_wrapper/install_snopt.sh` used the same flow:
+### M5 SNOPT + fidelity check (2–4 d)
+SNOPT source: `/home/joe/Downloads/snopt7.zip`. The built library's banner reads **SNOPT 7.5-1.4 (Dec 2015)**; until M5 this doc called it 7.4-1.1, read from older file headers. It is a source distribution only (Fortran + `interfaces/` C/C++ API), with no prebuilt libraries and no license file. Bala's `ll4ma_opt_wrapper/install_snopt.sh` used the same flow:
 1. build `snopt7` with `./configure --prefix=/usr/local && make install`;
 2. build his `snopt-interface` fork (branch `ll4ma_pkgs`) for `libsnopt7_c`;
 3. build his `pagmo_plugins_nonfree` fork.
 
-**Never commit SNOPT sources or binaries to this repo** (licensed). Build into a local prefix outside the repo and point to it via config or an env var (e.g. `IN_GRASP_SNOPT_LIB`).
+**Never commit SNOPT sources or binaries to this repo** (licensed). Build into a local prefix outside the repo and point to it via config or an env var (`IN_GRASP_SNOPT_LIB`).
 
-- [ ] Unpack into its own directory outside the repo (e.g. `~/pkgs/snopt7`).
-- [ ] Build the Fortran library and the C interface with gfortran (≥4.4) into a local prefix (e.g. `~/.local/opt/snopt7`).
-  - `INSTALL` says `./configure --with-c` (or `--with-c-cpp`), then `make && make interface && make install`. `interfaces/README.C` says `--with-api`; try `INSTALL`'s flags first.
-  - Expected outputs: `libsnopt7.so` plus the C wrapper (`snopt_cwrap`, i.e. `snInit` / `setIntParameter` / `solveA` …).
-- [ ] Install ppnf into the env: `conda activate ihm && bash in_grasp_py/scripts/install_ppnf.sh`. It clones and builds `esa/pagmo_plugins_nonfree@687a453`, which is v0.27 plus build fixes. Then re-run CMake; it should print `SNOPT support ON`.
-- [ ] Check that the resulting C library matches the API ppnf loads. Upstream ppnf's `snopt7(screen_output, library_path, minor_version)` supports two C APIs: 7.2–7.6 (`minor_version ≤ 6`) and 7.7. `SolverOptions::snopt_minor_version` defaults to 4 for 7.4-1.1. If ppnf can't drive 7.4, fall back to building `libsnopt7_c` from `snopt-interface` (upstream, or Bala's `balakumar-s/snopt-interface@ll4ma_pkgs`).
-- [ ] Toy check: run the SNOPT `interfaces/cexamples/toyC` example, then a pagmo+ppnf toy problem, before wiring it into the planner.
-- [ ] `solver="snopt"` end-to-end (`build/in_grasp_smoke_rr_const <urdf> snopt <path>/libsnopt7_c.so`). The shell now sets "Major iterations limit" with `set_integer_option`, which is the decision-log entry. Also check that SNOPT 7.4 accepts the "Time limit" option; it's only set when `time_limit > 0`.
-- [ ] `bench.py`: run 100 goals × {rr, rpo, rp} with `_rr_cost`, plus `_ik_rigid` and `_point_contact` if built, and compare with `in_grasp_manipulation/scripts/in_grasp_bih`.
-- [ ] Record the results table and timing distribution in this doc.
+- [x] Unpack outside the repo: `~/pkgs/snopt7`.
+- [x] Build the Fortran library and the C interface with the env's gfortran 15 into `~/.local/opt/snopt7`: `in_grasp_py/scripts/build_snopt.sh` (`./configure --with-c`, `make`, `make c`, `make install`; Fortran flags `-fallow-argument-mismatch -std=legacy` for GCC ≥ 10).
+  - SNOPT's makefiles link `libsnopt7_c.so` without a dependency on `libsnopt7.so`, so it can't be loaded on its own; the script relinks it against `libsnopt7` (RPATH to the prefix and the env).
+  - SNOPT 7.5's bundled C interface (`interfaces/src/snopt_cwrap.c`) exports `snInit`, `setIntParameter`/`setRealParameter`, `solveB`, `solveC`, `deleteSNOPT` …, but **no `solveA`** (the SNOPTA entry point; only the Fortran-bound `f_snopta`). `solveA` comes from the separate `snopt-interface` project, which is what Bala built (`balakumar-s/snopt-interface@ll4ma_pkgs`).
+- [ ] Install ppnf into the env: `conda activate ihm && bash in_grasp_py/scripts/install_ppnf.sh` (clones and builds `esa/pagmo_plugins_nonfree@687a453`, v0.27 plus build fixes; auto mode can't fetch it, so the user runs it). Then `pip install --no-build-isolation -e in_grasp_py`; CMake prints `SNOPT support ON`.
+- [ ] Check which C API ppnf loads for `minor_version` ≤ 6 (its installed headers show the function list and the `snProblem` layout). If it needs `solveA`, either build `libsnopt7_c` from `snopt-interface` (Bala's fork) against `~/.local/opt/snopt7/lib/libsnopt7.so`, or add a small `solveA` shim over `f_snopta`. `SolverOptions.snopt_minor_version` now defaults to 5.
+- [x] Toy check: SNOPT's `interfaces/cexamples/toyB` and `toyC`, built against `~/.local/opt/snopt7`, end with `EXIT 0 -- finished successfully`, `INFO 1 -- optimality conditions satisfied`. A pagmo + ppnf toy problem is still to do.
+- [ ] `solver="snopt"` end-to-end (`in_grasp_smoke_rr_const <urdf> snopt $IN_GRASP_SNOPT_LIB`). The shell sets "Major iterations limit" with `set_integer_option` (decision log); check that SNOPT accepts "Time limit" (only set when `time_limit > 0`).
+- [x] `metrics.py` ports `error_api.py` (`P_err` position error; `O_err` = `min(‖q_d + q_r‖, ‖q_d − q_r‖)/√2`, a quaternion distance). It reproduces the `p_dist`/`o_dist` columns of all 500 `in_grasp_bih` rows to 1e-16.
+- [x] The benchmark baselines are built as variants `ik_rigid` and `point_contact` (unmodified `methods/in_grasp_ik_rigid.cpp`, `methods/in_grasp_point_contact.cpp`); ctest runs a smoke test for each, with its own weight preset.
+- [x] `bench.py` (`python -m in_grasp.bench`): 100 goals × the five benchmark methods (method → variant + preset in its `METHODS`), records Bala's columns, `--compare` prints a markdown table against `in_grasp_bih`.
+- [x] IPOPT results recorded below. [ ] SNOPT results (after ppnf).
 
-**Accept:** success rate and median P_err/O_err per method fall within the agreed tolerance of `in_grasp_bih`. Proposed tolerance: ±10% or ≤2 mm / ≤0.02 rad absolute, whichever is looser; confirm before running. With the demo time limit, the `_rr_const` median solve is ≤0.5 s.
+**Accept:** success rate and median P_err/O_err per method fall within the agreed tolerance of `in_grasp_bih`. Proposed tolerance (implemented in `bench.py`, still to be confirmed): medians within ±10% or ≤2 mm / ≤0.02 (O_err units) absolute, whichever is looser; success rate (P_err < 1 cm) within 10 points. With the demo time limit, the `_rr_const` median solve is ≤0.5 s (IPOPT: 0.14 s, M3).
+
+**Run:**
+```bash
+conda activate ihm && bash in_grasp_py/scripts/build_snopt.sh     # SNOPT into ~/.local/opt/snopt7
+conda run -n ihm python -m in_grasp.bench --out ipopt.csv          # ~15 min
+conda run -n ihm python -m in_grasp.bench --compare ipopt.csv
+```
+
+**Findings:**
+- **IPOPT vs Bala's SNOPT results** (`in_grasp_py/results/bench_ipopt_2026-11-03.csv`; ours / `in_grasp_bih`; ✓ = within the proposed tolerance):
+
+  | Method | n | Success (P_err < 1 cm) | Median P_err (mm) | Median O_err | Median time (s) |
+  |---|---|---|---|---|---|
+  | relaxed-rigidity | 100 | 100% / 100% ✓ | 1.3 / 1.5 ✓ | 0.0050 / 0.0051 ✓ | 0.32 / 0.25 |
+  | relaxed-position-orientation | 100 | 100% / 100% ✓ | 1.4 / 1.4 ✓ | 0.0049 / 0.0050 ✓ | 0.32 / 0.26 |
+  | relaxed-position | 100 | 100% / 100% ✓ | 1.8 / 1.6 ✓ | 0.0047 / 0.0042 ✓ | 0.60 / 0.43 |
+  | ik-rigid | 100 | 42% / 49% ✓ | 12.6 / 10.2 ✗ | 0.0462 / 0.0475 ✓ | 3.84 / 4.27 |
+  | point-contact | 100 | 2% / 2% ✓ | 38.2 / 27.1 ✗ | 0.1593 / 0.1394 ✓ | 2.60 / 14.53 |
+
+  The three relaxed-rigidity methods already reproduce the published numbers with IPOPT. The two baselines come out worse than Bala's: IPOPT ends most of their solves with `Maximum_Iterations_Exceeded` or `Error_In_Step_Computation` (ik-rigid: 55 × -1, 36 × -3; point-contact: 46 × -1, 40 × -3), and more iterations don't help (3000 instead of 500 on 5 goals: same errors, 6× the time). They are the main thing the SNOPT run has to settle.
+- **Timing tails:** Bala's p90 planning time is ≈13 s for every method (the "≈15% of solves hit ≈13 s" risk); ours is ≤3.2 s for the relaxed methods and ≤4.0 s for the baselines (max 4.6 s). The medians are close (his include ROS service overhead).
+- **IPOPT statuses on `rr_cost`:** as in M3, many solves end with -3 / -1 yet all 300 relaxed-method plans are feasible and accurate; `solver_status` is not a success signal for IPOPT on these problems.
 
 ### M6 Polish (1–2 d)
 - [ ] README quickstart: create the env, build, and run the demo.
@@ -362,7 +388,7 @@ Tracked here; not scheduled.
 
 **pip:** viser (1.1.1 in `ihm`), yourdfpy, trimesh. The package itself is installed with `pip install --no-build-isolation -e in_grasp_py` (M3).
 
-**SNOPT7:** commercial and licensed. **SNOPT 7.4-1.1 source** is at `/home/joe/Downloads/snopt7.zip`. Building it needs gfortran (≥4.4) plus the C interface (see M5). It's not needed at build time of `in_grasp`; it's loaded at runtime. Keep it out of git.
+**SNOPT7:** commercial and licensed. **SNOPT 7.5-1.4 source** is at `/home/joe/Downloads/snopt7.zip`; `in_grasp_py/scripts/build_snopt.sh` builds it into `~/.local/opt/snopt7` (see M5). It's not needed at build time of `in_grasp`; it's loaded at runtime. Keep it out of git.
 
 Use a separate env (`ihm`) rather than `gepetto_py10`, so these conda-forge C++ packages stay out of the CUDA/Theseus env.
 
@@ -425,13 +451,13 @@ Everything else (≈200 Python 2 files) stays untouched as legacy.
 |---|---|
 | API drift from Bala's pagmo2 v2.10 fork to upstream 2.19 in `wrapper.hpp` (`con_optimization`) | **Resolved (M2):** compiles unchanged against pagmo 2.20 |
 | Upstream pagmo_plugins_nonfree differs from Bala's fork (`snopt7` ctor path semantics, integer vs numeric options) | Path becomes a parameter; decide option handling in M5 and log it |
-| SNOPT **7.4** (pre-7.6 C API) incompatible with upstream ppnf's C interface | Upstream ppnf supports the 7.2–7.6 API (`minor_version` ≤ 6; we pass 4). Still to be verified with a real build in M5. Fallback: build `libsnopt7_c` via `snopt-interface` (Bala's `ll4ma_pkgs` fork matched this setup) |
+| SNOPT **7.5**'s bundled C interface lacks `solveA`, which upstream ppnf's 7.2–7.6 API may need | Check ppnf's installed headers once it's built (M5). Fallback: build `libsnopt7_c` via `snopt-interface` (Bala's `ll4ma_pkgs` fork matched this setup) against `~/.local/opt/snopt7`, or a small `solveA` shim over `f_snopta` |
 | Licensed SNOPT source accidentally committed | Build outside the repo; reference by path / env var only |
 | IPOPT gives different solutions than SNOPT | IPOPT solves a shifted problem (`g ≤ 0.99·c_tol`, see M2 findings), so its solutions are close to but not identical with SNOPT's. Fidelity is judged with SNOPT in M5 |
 | conda-forge lacks a package (ppnf, orocos-kdl, urdfdom) | **Resolved (M2):** only ppnf is missing; it's built by `scripts/install_ppnf.sh`, and the build works without it (IPOPT only) |
 | YCB mesh origin ≠ Bala's object frame (ArUco/centroid based) | Visual offset only; calibrate with `in_grasp_manipulation/data/initial_data/object_grasps/object_centroids.csv` or accept |
 | SNOPT not thread-safe | **Done (M3):** one process-wide solve lock in `planner.py`; the C++ solve releases the GIL |
-| ≈15% of solves hit ≈13 s | Demo time limit; warm start |
+| ≈15% of solves hit ≈13 s | Demo time limit; warm start. With IPOPT, no benchmark solve exceeds 4.6 s (M5) |
 
 ---
 
@@ -454,11 +480,14 @@ These come from the method and stay unless they're explicitly changed.
 | 2026-11-02 | Drop ROS for now; Noetic→Humble deferred to [docs/ROS_MIGRATION_TODO.md](docs/ROS_MIGRATION_TODO.md) | Focus on Python 3 + viser; long-term target is Humble anyway |
 | 2026-11-02 | Keep Bala's C++ method + pagmo; strip the ROS shell; pybind11 to Python 3 | Exact same math and solver, so his benchmark numbers can be reproduced |
 | 2026-11-02 | SNOPT stays primary (runtime-loaded); IPOPT fallback via a `solver` param | License available but not installed yet; unblocks bring-up |
-| 2026-11-02 | Use the provided SNOPT 7.4-1.1 source; build it outside the repo into a local prefix; never commit it | Licensed code; same SNOPT generation Bala's install flow used |
+| 2026-11-02 | Use the provided SNOPT 7.4-1.1 source (it is 7.5-1.4, M5); build it outside the repo into a local prefix; never commit it | Licensed code; same SNOPT generation Bala's install flow used |
 | 2026-11-02 | The user decides when commits happen; work pauses at commit points | User preference |
 | 2026-11-03 | Commits are made at each milestone checkpoint without pausing; never pushed unless asked | User preference (supersedes the line above) |
 | 2026-11-03 | Live demo: plan on drag-end, optional live replanning, latest-wins worker; warm start from the previous plan, two-stage otherwise | Never blocks the GUI; warm start is 2–3× faster with the same accuracy (M4 findings) |
 | 2026-11-03 | `python -m in_grasp.viz` runs the live demo; the replay viewer moved behind `--replay` | The live planner is the main demo now |
+| 2026-11-03 | The benchmark baselines `ik_rigid` and `point_contact` are built as variants | Needed for the full benchmark comparison; their sources compile unmodified |
+| 2026-11-03 | SNOPT is built by `scripts/build_snopt.sh` into `~/.local/opt/snopt7` with the env's compilers; `libsnopt7_c` is relinked against `libsnopt7` | Same libgfortran as IPOPT/MUMPS in-process; SNOPT's makefiles leave `libsnopt7_c` without its dependency |
+| 2026-11-03 | The IPOPT benchmark results are kept in `in_grasp_py/results/` | Baseline for the SNOPT comparison without a 15-minute rerun |
 | 2026-11-02 | viser in-process (no middleware) | Purely kinematic, single process, simplest |
 | 2026-11-02 | Vendor ROS-stripped minimal copies of `ll4ma_kdl` / `ll4ma_opt_utils` pieces, recording upstream commits | Their catkin packaging can't be used without ROS; only ~5 files needed |
 | 2026-11-02 | Method `.cpp` files compiled unmodified from their original location | Single source of truth; fidelity |
@@ -476,8 +505,8 @@ These come from the method and stay unless they're explicitly changed.
 
 ## 11. Open questions
 
-- [x] Which SNOPT version, and is a C interface included? **7.4-1.1 source** (`~/Downloads/snopt7.zip`), with a C/C++ interface in `interfaces/`. Still to confirm that it drives upstream ppnf (M5).
-- [ ] Fidelity tolerance for M5: is the proposed ±10% / 2 mm / 0.02 rad acceptable?
+- [x] Which SNOPT version, and is a C interface included? **7.5-1.4 source** (`~/Downloads/snopt7.zip`; first recorded as 7.4-1.1), with a C/C++ interface in `interfaces/` that has no `solveA`. Still to confirm what upstream ppnf needs (M5).
+- [ ] Fidelity tolerance for M5: is the proposed ±10% / 2 mm / 0.02 acceptable? (`O_err` is a quaternion distance, not radians.) With IPOPT, the relaxed methods pass it; the baselines don't.
 - [ ] Should the demo default to `_rr_const` (live method) or `_rr_cost` (what produced the published benchmark)? With IPOPT, `rr_const` is faster and always reports success (M3 findings). The demo defaults to `rr_const`; `--variant rr_cost` or the Variant dropdown switches.
 - [x] Vendor the Allegro meshes, or resolve them from an `ll4ma_robots_description` checkout? **Vendored**: 12 files (~1 MB) in `src/in_grasp/assets/`, so they ship with the package.
 - [ ] Per-object mesh corrections for Fork, Spatula, Jello and Tuna: tune by eye in the viewer, or leave them approximate?
@@ -493,3 +522,4 @@ These come from the method and stay unless they're explicitly changed.
 - 2026-11-02: M2 complete: `ihm` env, vendored ll4ma + kdl_parser + tf/urdf compat, planner shell with the shell fixes, `rr_const`/`rr_cost` variants, IPOPT path. Goal #0 plans to 3.0 mm / 1.5° in 0.26 s; ctest 3/3. SNOPT support is waiting on `scripts/install_ppnf.sh`.
 - 2026-11-02: M3 complete: pybind11 extensions per variant, `in_grasp.planner` API (dataclasses, presets, `plan_two_stage`, solve lock), MUMPS pinned to one thread (2× faster, deterministic), 33 new tests (59 total). IPOPT + `rr_const` plans all 100 benchmark goals (median 0.8 mm, 0.14 s).
 - 2026-11-03: M4 complete: live viser demo (`python -m in_grasp.viz`): goal gizmo, latest-wins planning with warm start, animation, planner controls, result panel; scene/playback shared with the replay viewer; `Result.status_text`; 12 new tests (71 total).
+- 2026-11-03: M5 in progress: SNOPT source is 7.5-1.4 (not 7.4-1.1); built outside the repo by `scripts/build_snopt.sh`, toy problems solve. `metrics.py` (reproduces Bala's distances exactly), `bench.py`, `ik_rigid`/`point_contact` variants. IPOPT matches Bala's relaxed-rigidity results within the proposed tolerance; the baselines don't. SNOPT runs wait on ppnf.
