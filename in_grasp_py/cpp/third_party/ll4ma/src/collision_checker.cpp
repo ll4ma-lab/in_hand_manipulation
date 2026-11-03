@@ -1,5 +1,6 @@
 #include <ll4ma_collision_wrapper/libs/fcl/collision_checker.h>
 
+#include <algorithm>
 #include <stdexcept>
 namespace fcl_ccheck
 {
@@ -78,19 +79,39 @@ void collisionChecker::checkCollision(CollisionObjectd* obj_1,vector<CollisionOb
 
 void collisionChecker::signedDistance(CollisionObjectd* obj_1, CollisionObjectd* obj_2, DistanceResultd &result)
 {
+  // Port note: the original asked FCL for the signed distance directly (enable_signed_distance,
+  // GST_LIBCCD). FCL 0.7's libccd EPA segfaults (ComputeVisiblePatchRecursive) when one shape lies
+  // inside the other, e.g. a 2 mm octree box inside a fingertip sphere, which the relocation's contact
+  // constraint produces on purpose. Same quantity, computed robustly: the distance when separated,
+  // minus the penetration depth when colliding (FCL's analytic sphere-box / SAT box-box contacts).
+  // Witness points are oriented as EPA's: p2 - p1 points from the object back into the link.
   DistanceRequest<double> request;
-  request.enable_signed_distance=true;
   request.enable_nearest_points=true;
-  // If you are using meshes for your objects, then gjk_solver_type=GST_INDEP
-  request.gjk_solver_type=GST_LIBCCD;// GST_LIBCCD
+  request.gjk_solver_type=GST_LIBCCD;
   distance(obj_1, obj_2, request, result);
-
-  // The below operation is slow!!
-  // Nearest points are in the object frames
-  // transforming nearest points to world frame
-  //result.nearest_points[0]=obj_1->getTransform()*result.nearest_points[0];
-  //result.nearest_points[1]=obj_2->getTransform()*result.nearest_points[1];
-
+  if(result.min_distance>0.0)
+  {
+    return;
+  }
+  CollisionRequest<double> c_request(100, true);
+  CollisionResult<double> c_result;
+  collide(obj_1, obj_2, c_request, c_result);
+  if(!c_result.isCollision())
+  {
+    return;  // touching
+  }
+  int deepest=0;
+  for(int i=1;i<int(c_result.numContacts());++i)
+  {
+    if(c_result.getContact(i).penetration_depth>c_result.getContact(deepest).penetration_depth)
+    {
+      deepest=i;
+    }
+  }
+  const Contact<double> &c=c_result.getContact(deepest);
+  result.min_distance=-c.penetration_depth;
+  result.nearest_points[0]=c.pos+0.5*c.penetration_depth*c.normal;
+  result.nearest_points[1]=c.pos-0.5*c.penetration_depth*c.normal;
 }
 
 void collisionChecker::signedDistance(CollisionObjectd* obj_1, CollisionObjectd* obj_2, coll_data &result)
@@ -113,10 +134,30 @@ void collisionChecker::signedDistance(CollisionObjectd* obj_1, CollisionObjectd*
 
 void collisionChecker::signedDistance(CollisionObjectd* obj_1, vector<CollisionObjectd*> obj_2, DistanceResultd &result)
 {
-  double mdist=1000.0;
-  int idx=0;
+  // Port note: the original computed the signed distance to every box and kept the smallest. With a
+  // 2 mm octree that is ~10^4 GJK queries per link, too slow inside the optimizer. Same result here:
+  // a box's AABB distance is a lower bound on its distance, so boxes are visited in order of that
+  // bound until none can beat the current minimum (all overlapping boxes are still checked).
+  obj_1->computeAABB();
+  const AABBd &aabb_1 = obj_1->getAABB();
+  std::vector<std::pair<double, int>> order;
+  order.reserve(obj_2.size());
   for(int i=0;i<obj_2.size();++i)
   {
+    order.emplace_back(aabb_1.distance(obj_2[i]->getAABB()), i);
+  }
+  std::sort(order.begin(), order.end());
+  double mdist=1000.0;
+  int idx=0;
+  for(const auto &lb_i : order)
+  {
+    // A positive bound can't beat the minimum once it exceeds it; overlapping boxes (bound 0) can
+    // still penetrate deeper, so all of them are checked.
+    if(lb_i.first>0.0 && lb_i.first>mdist)
+    {
+      break;
+    }
+    int i=lb_i.second;
     DistanceResult<double> res;
     signedDistance(obj_1,obj_2[i],res);
     if(res.min_distance<mdist)
@@ -130,7 +171,7 @@ void collisionChecker::signedDistance(CollisionObjectd* obj_1, vector<CollisionO
   // transformed to the world frame here. FCL >= 0.6 returns them in the world frame already.
   //result.nearest_points[0]=obj_1->getTransform()*result.nearest_points[0];
   //result.nearest_points[1]=obj_2[idx]->getTransform()*result.nearest_points[1];
-
+  (void)idx;
 }
 void collisionChecker::signedDistance(CollisionObjectd* obj_1, vector<CollisionObjectd*> obj_2, vector<DistanceResultd> &result)
 {
@@ -318,10 +359,12 @@ void collisionChecker::update_pose(CollisionObjectd* obj, vector<double> &pose)
   Quaterniond q(pose[6],pose[3],pose[4],pose[5]);// fcl quaternion(w,x,y,z)
   Vector3d p(pose[0],pose[1],pose[2]);
   obj->setTransform(q,p);
+  obj->computeAABB();  // port note: AABBs are used by signedDistance's pruning
 }
 void collisionChecker::update_pose(CollisionObjectd* obj, Transform3d &pose)
 {
   obj->setTransform(pose);
+  obj->computeAABB();  // port note: AABBs are used by signedDistance's pruning
 }
 
 void collisionChecker::update_pose(vector<CollisionObjectd*> &obj, vector<double> &pose)
@@ -331,6 +374,7 @@ void collisionChecker::update_pose(vector<CollisionObjectd*> &obj, vector<double
   for(int i=0;i<obj.size();++i)
   {
     obj[i]->setTransform(q,p);
+    obj[i]->computeAABB();  // port note: AABBs are used by signedDistance's pruning
   }
 }
 void collisionChecker::update_pose(vector<CollisionObjectd*> &obj, vector<vector<double>> &pose)
@@ -342,6 +386,7 @@ void collisionChecker::update_pose(vector<CollisionObjectd*> &obj, vector<vector
     Quaterniond q(pose[i][6],pose[i][3],pose[i][4],pose[i][5]);// fcl quaternion(w,x,y,z)
     Vector3d p(pose[i][0],pose[i][1],pose[i][2]);
     obj[i]->setTransform(q,p);
+    obj[i]->computeAABB();  // port note: AABBs are used by signedDistance's pruning
   }
 }
 
@@ -352,6 +397,7 @@ void collisionChecker::update_pose(vector<CollisionObjectd*> &obj, vector<Transf
   for(int i=0;i<obj.size();++i)
   {
     obj[i]->setTransform(pose[i]);
+    obj[i]->computeAABB();  // port note: AABBs are used by signedDistance's pruning
   }
 }
 

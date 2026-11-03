@@ -85,6 +85,22 @@ if(fcl_FOUND AND octomap_FOUND)
   target_link_libraries(ll4ma_collision PUBLIC ll4ma_vendored fcl ${OCTOMAP_LIBRARIES})
   target_include_directories(ll4ma_collision PUBLIC ${OCTOMAP_INCLUDE_DIRS})
   message(STATUS "in_grasp: finger gaiting ON (fcl ${fcl_VERSION}, octomap ${octomap_VERSION})")
+
+  # Bala's 2018 finger relocation problem (vendored, unmodified) + the ported service shell. It defines
+  # its own opt_problems::optProblem, so it lives in its own module (in_grasp._finger_gait).
+  add_library(finger_relocation STATIC
+    ${LL4MA_DIR}/src/finger_gait.cpp
+    ${LL4MA_DIR}/src/point_jacobian.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cpp/finger_relocation.cpp
+  )
+  target_include_directories(finger_relocation PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/cpp)
+  target_compile_definitions(finger_relocation PUBLIC SPARSE_GRADIENT=true)  # as his fg_server.cpp
+  target_link_libraries(finger_relocation PUBLIC ll4ma_collision PRIVATE ${OpenMP_CXX_LIBRARIES})
+  target_include_directories(finger_relocation PRIVATE ${OpenMP_CXX_INCLUDE_DIRS})
+  if(pagmo_plugins_nonfree_FOUND)
+    target_compile_definitions(finger_relocation PUBLIC IN_GRASP_WITH_SNOPT)
+    target_link_libraries(finger_relocation PUBLIC Pagmo_plugins_nonfree::pagmo_plugins_nonfree)
+  endif()
 else()
   message(STATUS "in_grasp: finger gaiting OFF (fcl/octomap not found)")
 endif()
@@ -124,7 +140,7 @@ if(IN_GRASP_BUILD_PYTHON)
   endforeach()
   if(TARGET ll4ma_collision)
     pybind11_add_module(_finger_gait MODULE cpp/finger_gait_bindings.cpp)
-    target_link_libraries(_finger_gait PRIVATE ll4ma_collision)
+    target_link_libraries(_finger_gait PRIVATE finger_relocation)
     install(TARGETS _finger_gait LIBRARY DESTINATION in_grasp)
   endif()
 endif()

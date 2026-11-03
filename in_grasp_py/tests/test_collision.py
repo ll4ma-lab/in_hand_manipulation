@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 import trimesh
 
-from in_grasp.binvox import write_binvox
+from in_grasp.binvox import cached_binvox, write_binvox
 
 gait = pytest.importorskip("in_grasp._finger_gait", reason="gait module not built (needs fcl and octomap)")
 
@@ -59,3 +59,34 @@ def test_recorded_contacts_put_the_tip_centres_on_the_surface():
     contacts = hc.distances(run.start.joints)
     tips = [contacts[BALA_LINKS.index(f"{f}_tip")][0] for f in ("index", "middle", "ring", "thumb")]
     np.testing.assert_allclose(tips, -0.012, atol=0.003)
+
+
+@pytest.mark.skipif(not available_gait_runs(), reason="YCB meshes for the gait objects not available")
+def test_tip_sphere_distances_follow_the_mesh():
+    """Across poses near the banana, his layer's tip-sphere signed distance follows the mesh's
+    signed distance minus the 12 mm radius while the centre is outside the mesh: about 1-2 mm short,
+    because the nearest part of a voxelised curved surface is a protruding cube corner. Deeper, it
+    saturates near -radius: his signed distance is a minimum over individual voxel boxes, and no
+    single box is penetrated by more than about the sphere's radius."""
+    run = load_gait_run("banana", 0)
+    mesh_path = ycb_root() / run.ycb_id / "google_16k" / "nontextured.stl"
+    mesh = trimesh.load(mesh_path, force="mesh")
+    hc = HandCollision()
+    hc.env.load_obj(str(cached_binvox(mesh_path)))
+    hc.set_object_pose(np.eye(4))
+    rng = np.random.default_rng(1)
+    centres = mesh.sample(80) + rng.normal(scale=0.012, size=(80, 3))
+    sd_centre = -trimesh.proximity.signed_distance(mesh, centres)  # trimesh: positive inside
+    got = []
+    for c in centres:
+        poses = [pose7(np.eye(4))] * len(BALA_LINKS)
+        T = np.eye(4)
+        T[:3, 3] = c
+        poses[TIP] = pose7(T)
+        got.append(hc.env.check_contacts(poses, [TIP])[0][0])
+    got = np.array(got)
+    outside = sd_centre > 0.002
+    err = got[outside] - (sd_centre[outside] - 0.012)
+    assert -3e-3 < np.median(err) < 0 and np.abs(err).max() < 5e-3, (np.median(err), np.abs(err).max())
+    inside = sd_centre < -0.002
+    assert inside.sum() > 5 and np.all(np.abs(got[inside] + 0.012) < 3e-3), got[inside]

@@ -189,8 +189,25 @@ class SolverOptions:
     numeric_options: dict[str, float] = field(default_factory=dict)
 
 
+class SolverOutcome:
+    """Status helpers for results that carry ``solver`` and ``solver_status``."""
+
+    solver: str
+    solver_status: int
+
+    @property
+    def converged(self) -> bool:
+        """The solver reports success (IPOPT: succeeded or acceptable; SNOPT: INFO 1)."""
+        return self.solver_status in ((0, 1) if self.solver == "ipopt" else (1,))
+
+    @property
+    def status_text(self) -> str:
+        names = IPOPT_STATUS if self.solver == "ipopt" else SNOPT_STATUS
+        return f"{names.get(self.solver_status, 'unknown')} ({self.solver_status})"
+
+
 @dataclass(frozen=True)
-class Result:
+class Result(SolverOutcome):
     joint_traj: np.ndarray  # (T+1, 16); row 0 = init_joints, fingers not in the request stay put
     obj_traj: np.ndarray  # (T+1, 4, 4); the object follows the thumb tip
     final_object_pose: np.ndarray  # (4, 4)
@@ -203,15 +220,22 @@ class Result:
     solver: str
     variant: str
 
-    @property
-    def converged(self) -> bool:
-        """The solver reports success (IPOPT: succeeded or acceptable; SNOPT: INFO 1)."""
-        return self.solver_status in ((0, 1) if self.solver == "ipopt" else (1,))
 
-    @property
-    def status_text(self) -> str:
-        names = IPOPT_STATUS if self.solver == "ipopt" else SNOPT_STATUS
-        return f"{names.get(self.solver_status, 'unknown')} ({self.solver_status})"
+def solver_options_to_ext(ext, options: SolverOptions | None):
+    """The extension module's SolverOptions for ``options`` (defaults when None)."""
+    options = options if options is not None else SolverOptions()
+    opts = ext.SolverOptions()
+    opts.solver = options.solver
+    opts.snopt_library = str(options.snopt_library or "")
+    opts.snopt_minor_version = int(options.snopt_minor_version)
+    opts.time_limit = float(options.time_limit)
+    opts.max_iterations = int(options.max_iterations)
+    opts.seed = int(options.seed)
+    opts.verbosity = int(options.verbosity)
+    opts.shift_inequalities = -1 if options.shift_inequalities is None else int(options.shift_inequalities)
+    opts.integer_options = {str(k): int(v) for k, v in options.integer_options.items()}
+    opts.numeric_options = {str(k): float(v) for k, v in options.numeric_options.items()}
+    return opts
 
 
 def _array(name: str, value, shape: tuple[int, ...]) -> np.ndarray:
@@ -243,7 +267,6 @@ class Planner:
         return bool(self._ext.HAS_SNOPT)
 
     def _to_ext(self, request: Request, options: SolverOptions | None):
-        options = options if options is not None else SolverOptions()
         req = self._ext.Request()
         req.init_joints = np.asarray(request.init_joints, dtype=float).ravel()
         req.object_pose = _array("object_pose", request.object_pose, (4, 4))
@@ -258,19 +281,7 @@ class Planner:
         if request.initial_jtraj is not None:
             req.initial_jtraj = np.atleast_2d(np.asarray(request.initial_jtraj, dtype=float))
         req.legacy_finger_offsets = bool(request.legacy_finger_offsets)
-
-        opts = self._ext.SolverOptions()
-        opts.solver = options.solver
-        opts.snopt_library = str(options.snopt_library or "")
-        opts.snopt_minor_version = int(options.snopt_minor_version)
-        opts.time_limit = float(options.time_limit)
-        opts.max_iterations = int(options.max_iterations)
-        opts.seed = int(options.seed)
-        opts.verbosity = int(options.verbosity)
-        opts.shift_inequalities = -1 if options.shift_inequalities is None else int(options.shift_inequalities)
-        opts.integer_options = {str(k): int(v) for k, v in options.integer_options.items()}
-        opts.numeric_options = {str(k): float(v) for k, v in options.numeric_options.items()}
-        return req, opts
+        return req, solver_options_to_ext(self._ext, options)
 
     def validate(self, request: Request, options: SolverOptions | None = None) -> None:
         """Raises ValueError when ``plan`` would reject the request."""

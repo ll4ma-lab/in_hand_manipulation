@@ -422,6 +422,19 @@ Checkpoints: G0 ground truth (his 20 usable recorded runs `grasp_gaits/python/sv
 - **FCL version semantics:** the 2018 FCL returned nearest points in each object's frame and his code transformed them to the world frame; FCL ≥ 0.6 already returns world-frame points, so the transform is removed (otherwise the points are off by one object transform, which would corrupt his collision gradients `sign(d)·J·(p2 − p1)`).
 - **Two octomaps:** the first pip build found ROS 2 Humble's octomap 1.9 (`/opt/ros/humble/share/octomap`) through CMake's package registry while FCL links the env's 1.10; the module loaded both and aborted with a double free at exit. CMake now prefers `$CONDA_PREFIX` and ignores the package registry; an existing `_skbuild/` cache needs `CMakeCache.txt` deleted once.
 
+**G2 Finger relocation: done (2026-11-03).**
+- [x] His 2018 problem vendored verbatim (`finger_relocation/src/problem/finger_gait.cpp`, `point_jacobian.cpp`, header @15c9c78) with his pagmo adapter `trajectory_optimization.hpp`, `SPARSE_GRADIENT=true` as his server.
+- [x] `cpp/finger_relocation.{hpp,cpp}`: port of his 2018 `fgPlanner` (`fg_server.cpp@15c9c78`): `robotKDL` on the 12 collision links + `urdfParser()`, `handEnv(0.002)`; per request: speed limit 0.2 rad/step (100.2 for T < 3), collision state at the start, `c_tol` 1e-4, his seeding (start repeated, a previous trajectory, or interpolation toward its point 1), output with the other fingers at their start. SNOPT with the plugin's defaults as he had (plus a time limit / explicit extra options); IPOPT with the inequality shift. Shell fixes: request validation, start clamped to the bounds, missing binvox reported instead of `exit()`.
+- [x] `in_grasp._finger_gait.FingerRelocator`, Python `relocation.FingerRelocation` (shared solve lock, `SolverOptions`, `RelocationResult` with `converged` / `status_text`).
+- Tests (`tests/test_relocation.py`): on the start of his banana run, SNOPT relocates fingers 0 and 3 feasibly toward their targets, the finger's links stay clear of the object in the middle of the motion, the tip ends in contact, the other fingers don't move; validation; IPOPT returns.
+
+**Findings:**
+- **FCL 0.7 EPA crash:** with signed distance enabled, libccd's EPA segfaults (`ComputeVisiblePatchRecursive`) when a 2 mm octree box lies entirely inside the fingertip sphere, which his contact constraint produces on purpose (the tip frame on the surface). The pairwise signed distance is now the distance when separated and minus FCL's analytic / SAT penetration depth when colliding.
+- **Speed:** a banana is ~9,600 octree boxes; checking every box per link made each SNOPT evaluation take seconds (60 s time limits hit). Visiting boxes in order of their AABB lower bound gives the same minimum; relocations now take 0.4–23 s with SNOPT.
+- **Representation:** his signed distance is a minimum over individual voxel boxes, so penetration saturates near the tip radius (≈ −12 mm however deep the tip centre is), and distances outside curved surfaces are 1–2 mm short (the nearest part of a voxelised surface is a protruding corner). Both are properties of his method, kept.
+- **First-iteration reach** (banana run 0, T = 10, SNOPT): tips end 15.5 / 38.5 / 73.9 (infeasible) / 23.5 mm from their targets, from 27.5 / 37.8 / 39.9 / 91.1 mm; his recorded single-configuration relocations (no collision) reached 13.8 / 18.1 / 26.8 / 26.2 mm. The targets are the final regrasp contacts, so partial reach per iteration is expected; the comparison over whole gaits is G6.
+- **IPOPT** doesn't converge on his relocation (wall-time limit on every finger): his constraints accumulate absolute violations, which suits SNOPT's SQP but not an interior-point method.
+
 ### Future work
 Tracked here; not scheduled.
 - **F1 ROS Noetic node** wrapping the `in_grasp` core library, keeping `InGraspManipulation.srv`. Then **F2 Humble**. See [docs/ROS_MIGRATION_TODO.md](docs/ROS_MIGRATION_TODO.md).
@@ -567,6 +580,9 @@ Everything else (≈200 Python 2 files) stays untouched as legacy.
 | 2026-11-03 | Collision: vendor Bala's 2018 FCL layer (`handEnv` + `collisionChecker`), ROS and PCL stripped; binvox written by our own voxeliser on the octree lattice | Keeps his method; PCL was only needed for loaders the relocation doesn't use |
 | 2026-11-03 | FCL nearest points are not re-transformed (port note in `collision_checker.cpp`) | FCL ≥ 0.6 returns world-frame points; his transform targeted the 2018 FCL's object frames |
 | 2026-11-03 | His duplicated `thumb_link_2` in the collision link list is kept | Port as-is; noted as a known defect (thumb_link_3 unchecked) |
+| 2026-11-03 | Finger relocation = his 2018 hardware-tested trajectory problem, vendored verbatim, behind a port of his 2018 service | User's choice of a working gait planner with collision-free relocation trajectories |
+| 2026-11-03 | Pairwise signed distance: distance, or −analytic/SAT penetration depth (port note in `collision_checker.cpp`) | FCL 0.7's libccd EPA segfaults on contained shapes, which his contact constraint creates |
+| 2026-11-03 | Object distance visits octree boxes by AABB lower bound (exact) | The full loop over ~10⁴ boxes per link made relocation unusably slow |
 | 2026-11-03 | CMake prefers `$CONDA_PREFIX` and ignores the package registry | A ROS install's octomap 1.9 got mixed in and crashed the module at exit |
 | 2026-11-03 | `IN_GRASP_SNOPT_LIB` defaults to `~/.local/opt/snopt7/lib/libsnopt7_c_ppnf.so` when present | Where `build_snopt.sh` installs it; SNOPT works in the demo and bench without extra setup |
 | 2026-11-02 | viser in-process (no middleware) | Purely kinematic, single process, simplest |
@@ -609,3 +625,4 @@ Everything else (≈200 Python 2 files) stays untouched as legacy.
 - 2026-11-03: M6 complete: README reorganised around a quickstart, console scripts `in-grasp-demo` / `in-grasp-bench`, known limitations brought up to date, version 0.1.0, tag `in-grasp-py-v0.1`. All milestones done; future work is listed in §4.
 - 2026-11-03: M7 complete: per-grasp mesh placement fit (`sdf.py`, `fit_objects.py`, `object_placements.json`, 21 grasps, contacts ≤ 0.25 mm, no penetration); viewers use it; corrected the notes on CSV column 1 (offset D) and grasps per object. M8 (finger gaiting) planned.
 - 2026-11-03: M8 G1: Bala's 2018 FCL collision layer vendored (ROS/PCL-free), `in_grasp._finger_gait.HandEnv`, `collision.py`, `binvox.py`; conda-forge fcl + octomap; FCL nearest-point frame and ROS-octomap mix-up fixed.
+- 2026-11-03: M8 G2: his 2018 finger relocation (vendored verbatim) behind a port of his service, `in_grasp.relocation`; FCL 0.7 EPA crash and the per-box loop's cost worked around without changing results.
