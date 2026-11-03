@@ -1,6 +1,7 @@
 // pybind11 module in_grasp._finger_gait (MIGRATION.md M8): Bala's finger-gaiting pieces, which are
 // independent of the in-grasp method variants: his FCL collision layer (fcl_ccheck::handEnv, G1) and his
-// 2018 finger relocation (FingerRelocator, G2).
+// 2018 finger relocation (FingerRelocator, G2) and his gait-time contact-target in-grasp step
+// (ContactInGraspPlanner, G3).
 #include <pybind11/eigen.h>
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
@@ -13,7 +14,9 @@
 
 #include <in_hand_collision_lib/scene/hand_env.h>
 
+#include "contact_in_grasp.hpp"
 #include "finger_relocation.hpp"
+#include <pybind11/numpy.h>
 
 namespace py = pybind11;
 
@@ -118,4 +121,61 @@ PYBIND11_MODULE(_finger_gait, m)
           },
           py::arg("request"), py::arg("options"))
       .def("fingertip", &FingerRelocator::fingertip, py::arg("q"), py::arg("finger"));
+
+  using in_grasp::ContactInGraspPlanner;
+  using in_grasp::ContactInGraspRequest;
+  using in_grasp::ContactInGraspResult;
+  using in_grasp::DistanceGrid;
+
+  py::class_<DistanceGrid>(m, "DistanceGrid", py::module_local())
+      .def(py::init([](Eigen::Vector3d origin, double pitch,
+                       py::array_t<float, py::array::c_style | py::array::forcecast> values) {
+             if (values.ndim() != 3)
+               throw std::invalid_argument("values must be a 3-d array");
+             DistanceGrid g;
+             g.origin = origin;
+             g.pitch = pitch;
+             g.shape = {int(values.shape(0)), int(values.shape(1)), int(values.shape(2))};
+             g.values.assign(values.data(), values.data() + values.size());
+             return g;
+           }),
+           py::arg("origin"), py::arg("pitch"), py::arg("values"))
+      .def("eval", [](const DistanceGrid &g, const Eigen::Vector3d &p) {
+             Eigen::Vector3d grad;
+             double d = g.eval(p, &grad);
+             return std::make_tuple(d, grad);
+           }, py::arg("point"));
+
+  py::class_<ContactInGraspRequest>(m, "ContactInGraspRequest", py::module_local())
+      .def(py::init<>())
+      .def_readwrite("init_joints", &ContactInGraspRequest::init_joints)
+      .def_readwrite("object_pose", &ContactInGraspRequest::object_pose)
+      .def_readwrite("targets", &ContactInGraspRequest::targets)
+      .def_readwrite("fingers", &ContactInGraspRequest::fingers)
+      .def_readwrite("T", &ContactInGraspRequest::T)
+      .def_readwrite("weights", &ContactInGraspRequest::weights);
+
+  py::class_<ContactInGraspResult>(m, "ContactInGraspResult", py::module_local())
+      .def_readonly("joint_traj", &ContactInGraspResult::joint_traj)
+      .def_readonly("final_object_pose", &ContactInGraspResult::final_object_pose)
+      .def_readonly("workspace_distance_start", &ContactInGraspResult::workspace_distance_start)
+      .def_readonly("workspace_distance_end", &ContactInGraspResult::workspace_distance_end)
+      .def_readonly("solve_time", &ContactInGraspResult::solve_time)
+      .def_readonly("initial_cost", &ContactInGraspResult::initial_cost)
+      .def_readonly("final_cost", &ContactInGraspResult::final_cost)
+      .def_readonly("max_constraint_violation", &ContactInGraspResult::max_constraint_violation)
+      .def_readonly("feasible", &ContactInGraspResult::feasible)
+      .def_readonly("solver_status", &ContactInGraspResult::solver_status)
+      .def_readonly("solver", &ContactInGraspResult::solver);
+
+  py::class_<ContactInGraspPlanner>(m, "ContactInGraspPlanner", py::module_local())
+      .def(py::init<const std::string &>(), py::arg("urdf_path"))
+      .def("set_workspace", &ContactInGraspPlanner::set_workspace, py::arg("finger"), py::arg("grid"))
+      .def(
+          "plan",
+          [](ContactInGraspPlanner &self, const ContactInGraspRequest &req, const SolverOptions &opts) {
+            py::gil_scoped_release nogil;
+            return self.plan(req, opts);
+          },
+          py::arg("request"), py::arg("options"));
 }

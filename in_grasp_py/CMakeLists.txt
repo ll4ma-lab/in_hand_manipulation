@@ -92,6 +92,7 @@ if(fcl_FOUND AND octomap_FOUND)
     ${LL4MA_DIR}/src/finger_gait.cpp
     ${LL4MA_DIR}/src/point_jacobian.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cpp/finger_relocation.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cpp/contact_in_grasp.cpp
   )
   target_include_directories(finger_relocation PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/cpp)
   target_compile_definitions(finger_relocation PUBLIC SPARSE_GRADIENT=true)  # as his fg_server.cpp
