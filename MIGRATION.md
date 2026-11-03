@@ -23,7 +23,7 @@ is to run it from Python 3 and drive interactive [viser](https://viser.studio) d
 | M3 Python 3 bindings | **done** | 2–3 d | `from in_grasp import Planner`; IPOPT plans all 100 benchmark goals (`rr_const`, median 0.14 s); 59 tests pass |
 | M4 Live viser demo | **done** | 3–4 d | `python -m in_grasp.viz`: drag the goal, replan in 0.04–0.15 s (warm start / two-stage), animate; 71 tests pass |
 | M5 SNOPT + fidelity check | **done** | 2–4 d | SNOPT 7.5 via ppnf + our C-API shim reproduces all five benchmark methods within tolerance (relaxed-rigidity goal for goal, bit for bit); 0.01 s median solves |
-| M6 Polish | not started | 1–2 d | |
+| M6 Polish | **done** | 1–2 d | Quickstart README, `in-grasp-demo` / `in-grasp-bench`, known limitations, tag `in-grasp-py-v0.1` |
 
 Rough total: 2.5–4 weeks for one developer.
 
@@ -376,9 +376,10 @@ conda run -n ihm python -m in_grasp.bench --compare snopt.csv
 - **IPOPT statuses on `rr_cost`:** as in M3, many solves end with -3 / -1 yet all 300 relaxed-method plans are feasible and accurate; `solver_status` is not a success signal for IPOPT on these problems.
 
 ### M6 Polish (1–2 d)
-- [ ] README quickstart: create the env, build, and run the demo.
-- [ ] All tests green, and this doc's [Known limitations](#known-limitations) is current.
-- [ ] Tag `in-grasp-py-v0.1`.
+- [x] README quickstart: create the env, build, and run the demo. `in_grasp_py/README.md` is reorganised around use (quickstart, demo, Python API, benchmark, SNOPT, replay, C++ core, layout).
+- [x] One-command launch: console scripts `in-grasp-demo` (the live demo; `--replay` for the replay viewer) and `in-grasp-bench`. A clean `pip install` takes ~20 s on 16 cores.
+- [x] All tests green: pytest 85 passed (with SNOPT), ctest 9/9 (with `IN_GRASP_SNOPT_LIB`). This doc's [Known limitations](#9-known-limitations) is current.
+- [x] Version 0.1.0; tag `in-grasp-py-v0.1` (local, not pushed).
 
 ### Future work
 Tracked here; not scheduled.
@@ -483,12 +484,20 @@ Everything else (≈200 Python 2 files) stays untouched as legacy.
 
 ## 9. Known limitations
 
-These come from the method and stay unless they're explicitly changed.
+**From the method.** These stay unless they're explicitly changed.
 - The thumb is the only supported rigid finger.
 - Collision avoidance is not active (stubs).
 - Only the y-component of the orientation offset is constrained (`in_grasp_rr_const.cpp:386-393`).
 - The object pose is inferred from thumb FK × a fixed initial offset, not tracked.
 
+**From the port** (`in_grasp_py`, as of M6).
+- **IPOPT is a stand-in, SNOPT is the reference.** IPOPT solves the methods' squared inequalities shifted by 0.99·c_tol (M2). It matches Bala's medians on the three relaxed methods but not goal for goal, does worse on the ik-rigid / point-contact baselines, and often reports non-success statuses on `rr_cost` for plans that are fine (M3, M5).
+- **SNOPT 7.5 goes through our shim** (`cpp/snopt_shim/`), because its bundled C interface doesn't match pagmo_plugins_nonfree's. A SNOPT ≥ 7.6 install with `snopt-interface` should work directly (`snopt_minor_version` 6, or 7 for 7.7), but that path is untested.
+- **`rr_const` under SNOPT needs the inequality shift** (on by default for it); unshifted, SNOPT stops at the start point (M5). Bala's benchmark used `rr_cost`, which SNOPT solves unshifted.
+- **Object meshes are approximate.** The YCB meshes are centred on their bounding box; Fork, Spatula, and to a lesser degree Jello and Tuna, need rotation corrections that haven't been tuned (`objects.OBJECT_CORRECTIONS` is empty). Visual only: planning never uses the meshes.
+- **One solve at a time per process** (a global lock): SNOPT and MUMPS keep global state.
+- **The demo listens on all interfaces** (`--host 0.0.0.0`) with no authentication; use `--host 127.0.0.1` to keep it local.
+- The vendored `robotKDL` throws a bare `int` on a bad URDF; `Planner` in Python checks the path first, C++ callers see `std::terminate` unless they catch `...`.
 ---
 
 ## 10. Decision log
@@ -550,3 +559,4 @@ These come from the method and stay unless they're explicitly changed.
 - 2026-11-03: M5 in progress: SNOPT source is 7.5-1.4 (not 7.4-1.1); built outside the repo by `scripts/build_snopt.sh`, toy problems solve. `metrics.py` (reproduces Bala's distances exactly), `bench.py`, `ik_rigid`/`point_contact` variants. IPOPT matches Bala's relaxed-rigidity results within the proposed tolerance; the baselines don't. SNOPT runs wait on ppnf.
 - 2026-11-03: M5 tolerance accepted. `install_ppnf.sh` fixed for Boost 1.90 (no `Boost::system` target); CMake finds the Boost components ppnf's exported targets need.
 - 2026-11-03: M5 complete: ppnf installed (Boost fix); SNOPT C-API shim for ppnf on SNOPT 7.5; SNOPT reproduces all five benchmark methods within tolerance (relaxed-rigidity bit for bit, goal for goal) at 0.01 s median; `shift_inequalities` makes `rr_const` work under SNOPT; extra solver options; SNOPT ctest + 4 tests (85 total).
+- 2026-11-03: M6 complete: README reorganised around a quickstart, console scripts `in-grasp-demo` / `in-grasp-bench`, known limitations brought up to date, version 0.1.0, tag `in-grasp-py-v0.1`. All milestones done; future work is listed in §4.

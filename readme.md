@@ -79,7 +79,7 @@ Joint names are `{index,middle,ring,thumb}_joint_{0..3}`. With the arm, the 23-j
 | [in_hand_manipulation_pipeline](in_hand_manipulation_pipeline/) | infra | ✅ (srv only) | Early (2017) grasp pipeline around `allegro_driver` | `scripts/grasp_server.py` |
 | [grasp_gaits](grasp_gaits/) | regrasp | ❌ `CATKIN_IGNORE` | ICRA 2018 regrasp pipeline (Python + C++). Unbuildable as-is; the only copy of the full alternating planner | `python/automated_gait_planner.py` |
 | [old/](old/) | — | ❌ `CATKIN_IGNORE` | Archived `grasp_transitions`, `hand_task_controllers`. Safe to ignore | — |
-| [in_grasp_py/](in_grasp_py/) | migration | (not catkin) | New ROS-free Python 3 package. Viser replay viewer works (M1); the planner runs without ROS (M2, IPOPT) and is callable from Python as `in_grasp.Planner` (M3); live viser demo works (M4, `python -m in_grasp.viz`); with SNOPT the benchmark reproduces Bala's published results (M5); polish next (M6) | [in_grasp_py/README.md](in_grasp_py/README.md), [MIGRATION.md](MIGRATION.md) |
+| [in_grasp_py/](in_grasp_py/) | migration | (not catkin) | New ROS-free Python 3 package. Viser replay viewer works (M1); the planner runs without ROS (M2, IPOPT) and is callable from Python as `in_grasp.Planner` (M3); live viser demo works (M4, `python -m in_grasp.viz`); with SNOPT the benchmark reproduces Bala's published results (M5); quickstart in its README (M6, all milestones done) | [in_grasp_py/README.md](in_grasp_py/README.md), [MIGRATION.md](MIGRATION.md) |
 
 Other top-level files:
 - [docs/Doxyfile](docs/Doxyfile): Doxygen config.

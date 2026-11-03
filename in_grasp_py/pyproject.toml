@@ -4,7 +4,7 @@ build-backend = "scikit_build_core.build"
 
 [project]
 name = "in-grasp"
-version = "0.0.1"
+version = "0.1.0"
 description = "ROS-free Python 3 bindings + viser demos for the relaxed-rigidity in-grasp manipulation planner"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -15,6 +15,10 @@ dependencies = [
   "yourdfpy>=0.0.53",
   "viser>=1.0",
 ]
+
+[project.scripts]
+in-grasp-demo = "in_grasp.viz.__main__:main"
+in-grasp-bench = "in_grasp.bench:main"
 
 [project.optional-dependencies]
 test = ["pytest"]
