@@ -45,6 +45,55 @@ PRESETS: dict[str, tuple[float, ...]] = {
     "ik": (0.1, 0.1, 1.0, 0.0, 0.4),       # rigid IK
 }
 
+# Ipopt::ApplicationReturnStatus (IpReturnCodes_inc.h)
+IPOPT_STATUS = {
+    0: "Solve_Succeeded",
+    1: "Solved_To_Acceptable_Level",
+    2: "Infeasible_Problem_Detected",
+    3: "Search_Direction_Becomes_Too_Small",
+    4: "Diverging_Iterates",
+    5: "User_Requested_Stop",
+    6: "Feasible_Point_Found",
+    -1: "Maximum_Iterations_Exceeded",
+    -2: "Restoration_Failed",
+    -3: "Error_In_Step_Computation",
+    -4: "Maximum_CpuTime_Exceeded",
+    -5: "Maximum_WallTime_Exceeded",
+    -10: "Not_Enough_Degrees_Of_Freedom",
+    -11: "Invalid_Problem_Definition",
+    -12: "Invalid_Option",
+    -13: "Invalid_Number_Detected",
+    -100: "Unrecoverable_Exception",
+    -101: "NonIpopt_Exception_Thrown",
+    -102: "Insufficient_Memory",
+    -199: "Internal_Error",
+}
+# SNOPT 7 INFO codes a solve can end with (SNOPT 7.4 src/sn04wrap.f)
+SNOPT_STATUS = {
+    1: "optimality conditions satisfied",
+    2: "feasible point found",
+    3: "requested accuracy could not be achieved",
+    11: "infeasible linear constraints",
+    12: "infeasible linear equality constraints",
+    13: "nonlinear infeasibilities minimized",
+    14: "linear infeasibilities minimized",
+    21: "unbounded objective",
+    22: "constraint violation limit reached",
+    31: "iteration limit reached",
+    32: "major iteration limit reached",
+    33: "the superbasics limit is too small",
+    34: "time limit reached",
+    41: "current point cannot be improved",
+    42: "singular basis",
+    43: "cannot satisfy the general constraints",
+    44: "ill-conditioned null-space basis",
+    45: "unable to compute acceptable LU factors",
+    56: "irregular or badly scaled problem functions",
+    61: "undefined function at the first feasible point",
+    62: "undefined function at the initial point",
+    63: "unable to proceed into undefined region",
+}
+
 # The solvers keep global state (SNOPT, MUMPS inside IPOPT), so every planner in the process
 # solves one at a time. The C++ solve releases the GIL, so other Python threads keep running.
 _SOLVE_LOCK = threading.Lock()
@@ -147,6 +196,16 @@ class Result:
     solver_status: int  # Ipopt::ApplicationReturnStatus or SNOPT INFO
     solver: str
     variant: str
+
+    @property
+    def converged(self) -> bool:
+        """The solver reports success (IPOPT: succeeded or acceptable; SNOPT: INFO 1)."""
+        return self.solver_status in ((0, 1) if self.solver == "ipopt" else (1,))
+
+    @property
+    def status_text(self) -> str:
+        names = IPOPT_STATUS if self.solver == "ipopt" else SNOPT_STATUS
+        return f"{names.get(self.solver_status, 'unknown')} ({self.solver_status})"
 
 
 def _array(name: str, value, shape: tuple[int, ...]) -> np.ndarray:

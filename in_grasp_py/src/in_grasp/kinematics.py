@@ -40,6 +40,14 @@ def matrix_to_wxyz_position(T: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return np.array([w, x, y, z]), np.asarray(T[:3, 3], dtype=float)
 
 
+def wxyz_position_to_matrix(wxyz, position) -> np.ndarray:
+    """Inverse of :func:`matrix_to_wxyz_position` (viser's pose format)."""
+    T = np.eye(4)
+    T[:3, :3] = Rotation.from_quat(np.asarray(wxyz, dtype=float), scalar_first=True).as_matrix()
+    T[:3, 3] = position
+    return T
+
+
 def pose_error(T_a: np.ndarray, T_b: np.ndarray) -> tuple[float, float]:
     """Position error (m) and rotation angle error (rad) between two poses."""
     dp = float(np.linalg.norm(T_a[:3, 3] - T_b[:3, 3]))

@@ -21,7 +21,7 @@ is to run it from Python 3 and drive interactive [viser](https://viser.studio) d
 | M1 Replay viewer (pure Python) | **done** | 1–2 d | `python -m in_grasp.viz --replay`; FK reproduces Bala's reached poses to < 1 µm |
 | M2 ROS-free C++ core | **done** | 3–5 d | ROS-free build, `rr_const`/`rr_cost`; IPOPT plans goal #0 to 3.0 mm / 1.5° in 0.26 s; ctest 3/3 |
 | M3 Python 3 bindings | **done** | 2–3 d | `from in_grasp import Planner`; IPOPT plans all 100 benchmark goals (`rr_const`, median 0.14 s); 59 tests pass |
-| M4 Live viser demo | not started | 3–4 d | |
+| M4 Live viser demo | **done** | 3–4 d | `python -m in_grasp.viz`: drag the goal, replan in 0.04–0.15 s (warm start / two-stage), animate; 71 tests pass |
 | M5 SNOPT + fidelity check | not started | 2–4 d | SNOPT 7.4-1.1 source available (`~/Downloads/snopt7.zip`), not built |
 | M6 Polish | not started | 1–2 d | |
 
@@ -111,7 +111,7 @@ in_grasp_py/
     kinematics.py         # HandModel FK, pose conventions, object-follows-thumb rule       [M1]
     data.py               # goal-pose CSVs, stored reachable_poses trajectories             [M1]
     objects.py            # benchmark object name → YCB mesh (+ per-object corrections)     [M1]
-    viz/                  # viser apps: replay.py [M1], live planner [M4]
+    viz/                  # viser apps: common.py (shared scene + playback) [M4], replay.py [M1], live.py [M4]
     planner.py            # Python API: dataclasses, presets, two-stage plan helper, solve lock  [M3]
     metrics.py            # port of in_hand_manipulation_data/scripts/error_api.py
     bench.py              # port of in_grasp_manipulation/scripts/generate_in_grasp.py loop
@@ -286,15 +286,27 @@ cd in_grasp_py && conda run -n ihm env PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 pytest -
 - The first solve in a fresh process can take ~1 s longer (library loading, cold caches).
 
 ### M4 Live viser demo (3–4 d)
-- [ ] Add a transform gizmo for the desired object pose, in the palm frame. Plan on drag-end, with an optional "live" mode that is debounced and latest-wins.
-- [ ] Warm-start from the previous solution (`initial_jtraj`) when replanning.
-- [ ] Animate the hand and object along the result, show the goal ghost, and optionally draw fingertip contact markers.
-- [ ] GUI controls: variant, preset, the individual weights, T, solver, time limit, and finger set.
-- [ ] Metrics panel: position/orientation error to goal, max rigidity violation, solve time, and solver status.
-- [ ] Goal dropdown populated from the benchmark CSVs.
-- [ ] Planning runs off the GUI thread with the button disabled while solving. Failures surface in the status line and never hang the UI.
+- [x] Transform gizmo for the desired object pose, in the palm frame. The goal ghost hangs under the gizmo, so it follows a drag without a server round trip. Plans on drag-end; the "Live" checkbox also replans during the drag.
+- [x] Latest-wins planning: GUI callbacks only build a job; one worker thread (`LatestWins`) solves the newest job and drops jobs that were superseded while it was busy. Gizmo events arrive from a thread pool and can be out of order, so a job always reads the gizmo's current pose, and late "update" events after the drag has ended are ignored.
+- [x] Warm start: with the same goal and T, the solve is seeded with the previous plan (`initial_jtraj`, one solve); otherwise, or if the warm-started plan is infeasible, the benchmark's two-stage solve runs.
+- [x] The hand and object animate along the plan (8 frames per planned step, linear joint interpolation, object by the thumb rule via the planner's KDL FK; deadline-based playback so the duration is kept). Goal ghost, object path and contact-fingertip markers as in the replay viewer.
+- [x] GUI controls: goal (100 benchmark rows) and "Reset goal pose"; variant, preset, finger set (index/middle/ring; the thumb always), T, warm start, live; collapsed "Weights" (the 5 weights; editing one switches the preset to "custom") and "Solver" (solver, SNOPT library, time limit, default 2 s) folders.
+- [x] Result panel: object error to goal before → after, max constraint violation and feasibility, solve time and seeding, readable solver status (`Result.status_text`, IPOPT and SNOPT codes), variant/solver/T/fingers.
+- [x] The Plan button is disabled while solving. Status line under it: green (converged), amber (feasible but a non-success status, or infeasible), red (exception). Failures never block the GUI.
+- [x] `viz/common.py`: `HandScene` (hand, object, ghost, tips, path, status) and `Player` (frame slider, play/stop) are shared with the replay viewer, which now uses them.
+- [x] Tests (`tests/test_viz_live.py`, 12): the latest-wins worker (drops superseded jobs, survives a failing job), frame interpolation, and the headless app: initial plan, moved goal (warm start + animation within its duration), a burst of live requests (plans the last pose), T change (two-stage), presets, `rr_cost`, an injected planner exception (red status, button re-enabled, previous plan kept), goal switch.
 
-**Accept:** typical replan plus animation in ~1–2 s with IPOPT, and the demo runs from one command, `python -m in_grasp.viz`.
+**Accept:** typical replan plus animation in ~1–2 s with IPOPT, and the demo runs from one command, `python -m in_grasp.viz`. **Met (2026-11-03):** replans take 0.04–0.15 s (warm start / two-stage) and the default animation 1.5 s; `python -m in_grasp.viz` serves the demo (checked with a headless-Chrome screenshot: hand, gizmo, apple, goal ghost, green status, result panel). 71 tests pass.
+
+**Run:**
+```bash
+conda run -n ihm python -m in_grasp.viz                  # http://localhost:8080 ; --variant rr_cost, --goal 40, --port
+conda run -n ihm python -m in_grasp.viz --replay         # the M1 replay viewer
+```
+
+**Findings:**
+- **Seeding while dragging** (goal #0, #40, #80; 15 random 2 mm / 1° goal moves each, `rr_const`, IPOPT): warm start from the previous plan takes 0.04–0.06 s median against 0.12–0.16 s for the two-stage solve, with the same accuracy (all feasible). Seeding a single solve with the grasp alone is slowest (0.37 s). Hence warm start when possible, two-stage otherwise.
+- viser 1.1 reports a whole gizmo drag through one `on_update` callback with `event.phase` (`start` / `update` / `end`); `on_drag_start` / `on_drag_end` are deprecated.
 
 ### M5 SNOPT + fidelity check (2–4 d; SNOPT source in hand, not yet built)
 SNOPT source: `/home/joe/Downloads/snopt7.zip` is **SNOPT 7.4-1.1** (Gill & Wong, Jan 2015; ChangeLog through 2015-12). It is a source distribution only (Fortran + `interfaces/` C/C++ API), with no prebuilt libraries and no license file. Bala's `ll4ma_opt_wrapper/install_snopt.sh` used the same flow:
@@ -445,6 +457,8 @@ These come from the method and stay unless they're explicitly changed.
 | 2026-11-02 | Use the provided SNOPT 7.4-1.1 source; build it outside the repo into a local prefix; never commit it | Licensed code; same SNOPT generation Bala's install flow used |
 | 2026-11-02 | The user decides when commits happen; work pauses at commit points | User preference |
 | 2026-11-03 | Commits are made at each milestone checkpoint without pausing; never pushed unless asked | User preference (supersedes the line above) |
+| 2026-11-03 | Live demo: plan on drag-end, optional live replanning, latest-wins worker; warm start from the previous plan, two-stage otherwise | Never blocks the GUI; warm start is 2–3× faster with the same accuracy (M4 findings) |
+| 2026-11-03 | `python -m in_grasp.viz` runs the live demo; the replay viewer moved behind `--replay` | The live planner is the main demo now |
 | 2026-11-02 | viser in-process (no middleware) | Purely kinematic, single process, simplest |
 | 2026-11-02 | Vendor ROS-stripped minimal copies of `ll4ma_kdl` / `ll4ma_opt_utils` pieces, recording upstream commits | Their catkin packaging can't be used without ROS; only ~5 files needed |
 | 2026-11-02 | Method `.cpp` files compiled unmodified from their original location | Single source of truth; fidelity |
@@ -464,7 +478,7 @@ These come from the method and stay unless they're explicitly changed.
 
 - [x] Which SNOPT version, and is a C interface included? **7.4-1.1 source** (`~/Downloads/snopt7.zip`), with a C/C++ interface in `interfaces/`. Still to confirm that it drives upstream ppnf (M5).
 - [ ] Fidelity tolerance for M5: is the proposed ±10% / 2 mm / 0.02 rad acceptable?
-- [ ] Should the demo default to `_rr_const` (live method) or `_rr_cost` (what produced the published benchmark)? With IPOPT, `rr_const` is faster and always reports success (M3 findings).
+- [ ] Should the demo default to `_rr_const` (live method) or `_rr_cost` (what produced the published benchmark)? With IPOPT, `rr_const` is faster and always reports success (M3 findings). The demo defaults to `rr_const`; `--variant rr_cost` or the Variant dropdown switches.
 - [x] Vendor the Allegro meshes, or resolve them from an `ll4ma_robots_description` checkout? **Vendored**: 12 files (~1 MB) in `src/in_grasp/assets/`, so they ship with the package.
 - [ ] Per-object mesh corrections for Fork, Spatula, Jello and Tuna: tune by eye in the viewer, or leave them approximate?
 
@@ -478,3 +492,4 @@ These come from the method and stay unless they're explicitly changed.
 - 2026-11-02: M1 complete: replay viewer, data/kinematics/objects modules, vendored meshes; 26 tests (FK reproduces recorded reached poses to < 1 µm).
 - 2026-11-02: M2 complete: `ihm` env, vendored ll4ma + kdl_parser + tf/urdf compat, planner shell with the shell fixes, `rr_const`/`rr_cost` variants, IPOPT path. Goal #0 plans to 3.0 mm / 1.5° in 0.26 s; ctest 3/3. SNOPT support is waiting on `scripts/install_ppnf.sh`.
 - 2026-11-02: M3 complete: pybind11 extensions per variant, `in_grasp.planner` API (dataclasses, presets, `plan_two_stage`, solve lock), MUMPS pinned to one thread (2× faster, deterministic), 33 new tests (59 total). IPOPT + `rr_const` plans all 100 benchmark goals (median 0.8 mm, 0.14 s).
+- 2026-11-03: M4 complete: live viser demo (`python -m in_grasp.viz`): goal gizmo, latest-wins planning with warm start, animation, planner controls, result panel; scene/playback shared with the replay viewer; `Result.status_text`; 12 new tests (71 total).

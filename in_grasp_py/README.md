@@ -2,7 +2,23 @@
 
 A ROS-free Python 3 interface to the relaxed-rigidity in-grasp manipulation planner (`../in_grasp_manipulation`), plus viser demos.
 
-**Status:** M1 done (replay viewer); M2 done (ROS-free C++ planner, IPOPT); M3 done (Python API, `from in_grasp import Planner`). See [../MIGRATION.md](../MIGRATION.md) for the roadmap, the architecture and what each milestone adds.
+**Status:** M1 done (replay viewer); M2 done (ROS-free C++ planner, IPOPT); M3 done (Python API, `from in_grasp import Planner`); M4 done (live viser demo). See [../MIGRATION.md](../MIGRATION.md) for the roadmap, the architecture and what each milestone adds.
+
+## Live planner demo (M4)
+
+After the install below (`pip install --no-build-isolation -e in_grasp_py`):
+
+```bash
+conda run -n ihm python -m in_grasp.viz        # http://localhost:8080
+```
+
+- Drag the gizmo to move the desired object pose (in the palm frame). The planner runs when you let go and the hand and object animate along the plan; tick **Live** to also replan during the drag.
+- **Goal** picks one of the 100 benchmark goals (grasp, contact fingers, initial and desired pose); **Reset goal pose** puts the gizmo back on the benchmark goal.
+- **Planner**: method variant, weight preset, which fingers are planned (the thumb always is), T, warm start. **Weights** and **Solver** (IPOPT, or SNOPT when built with it; time limit) are collapsed below the status line.
+- **Result**: object error to the goal before → after, constraint violation, solve time, solver status.
+- Replans take 0.04–0.15 s with IPOPT: the previous plan seeds the next solve when the goal and T are unchanged; otherwise the benchmark's two-stage solve runs.
+
+Options: `--variant {rr_const,rr_cost}`, `--goal ROW`, `--host`, `--port`.
 
 ## Replay viewer
 
@@ -12,7 +28,7 @@ The replay viewer steps through Bala's stored benchmark trajectories. For each s
 - a translucent ghost at the desired pose;
 - the object's path.
 
-It's pure Python (viser, yourdfpy, trimesh, scipy) and runs in the `ihm` env (see below):
+It's pure Python (viser, yourdfpy, trimesh, scipy) and runs in the `ihm` env (see below), even without the C++ build:
 
 ```bash
 cd in_grasp_py
@@ -35,7 +51,9 @@ Object meshes come from YCB `google_16k`. The default location is this workspace
 | `kinematics.py` | `HandModel` FK in `palm_link`, pose conventions, the planner's object-follows-thumb rule |
 | `data.py` | benchmark goal CSVs and stored trajectories |
 | `objects.py` | benchmark object → YCB mesh, plus per-object corrections |
-| `viz/replay.py` | the viewer |
+| `viz/live.py` | the live planner demo |
+| `viz/replay.py` | the replay viewer |
+| `viz/common.py` | scene (hand, object, goal ghost, fingertips, path, status line) and playback shared by both |
 | `planner.py` | the planner API: `Planner`, `Request`, `SolverOptions`, `Result`, `PRESETS`, `plan_two_stage` |
 | `_rr_const`, `_rr_cost` | extension modules, one per method variant (built from `cpp/`) |
 
