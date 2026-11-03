@@ -15,6 +15,13 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
+# Prefer the conda env's packages and ignore CMake's package registry: a ROS install on the same
+# machine (e.g. /opt/ros/humble's octomap 1.9) must not be mixed into this build.
+if(DEFINED ENV{CONDA_PREFIX})
+  list(PREPEND CMAKE_PREFIX_PATH $ENV{CONDA_PREFIX})
+endif()
+set(CMAKE_FIND_USE_PACKAGE_REGISTRY OFF)
+
 option(IN_GRASP_BUILD_TOOLS "Build the C++ smoke test executable" ON)
 option(IN_GRASP_BUILD_PYTHON "Build the pybind11 extension modules in_grasp._<variant>" ON)
 
@@ -36,6 +43,10 @@ find_package(Boost CONFIG REQUIRED)  # BoostConfig.cmake (CMake removed FindBoos
 
 # SNOPT goes through pagmo_plugins_nonfree, which loads libsnopt7_c at runtime.
 # Without the plugin the planner still builds, with IPOPT only.
+# Finger gaiting (M8): Bala's FCL + octomap collision layer. Without FCL the gait module is skipped.
+find_package(fcl CONFIG QUIET)
+find_package(octomap CONFIG QUIET)
+
 # ppnf's exported targets link Boost::filesystem and Boost::serialization without looking them up.
 find_package(Boost CONFIG QUIET COMPONENTS filesystem serialization)
 find_package(pagmo_plugins_nonfree QUIET)
@@ -63,6 +74,20 @@ target_link_libraries(ll4ma_vendored PUBLIC
   Boost::headers
 )
 target_include_directories(ll4ma_vendored PUBLIC ${orocos_kdl_INCLUDE_DIRS})
+
+if(fcl_FOUND AND octomap_FOUND)
+  # Vendored ll4ma_collision_wrapper FCL checker + in_hand_collision_lib handEnv (see third_party README).
+  add_library(ll4ma_collision STATIC
+    ${LL4MA_DIR}/src/collision_checker.cpp
+    ${LL4MA_DIR}/src/binvox_octree.cpp
+    ${LL4MA_DIR}/src/hand_env.cpp
+  )
+  target_link_libraries(ll4ma_collision PUBLIC ll4ma_vendored fcl ${OCTOMAP_LIBRARIES})
+  target_include_directories(ll4ma_collision PUBLIC ${OCTOMAP_INCLUDE_DIRS})
+  message(STATUS "in_grasp: finger gaiting ON (fcl ${fcl_VERSION}, octomap ${octomap_VERSION})")
+else()
+  message(STATUS "in_grasp: finger gaiting OFF (fcl/octomap not found)")
+endif()
 
 # add_variant(<name> <method source>): the planner shell + one method, as a static library
 # in_grasp_<name>. Every method defines opt_problems::optProblem, so variants never share a binary:
@@ -97,6 +122,11 @@ if(IN_GRASP_BUILD_PYTHON)
     target_compile_definitions(_${v} PRIVATE IN_GRASP_MODULE=_${v})
     install(TARGETS _${v} LIBRARY DESTINATION in_grasp)
   endforeach()
+  if(TARGET ll4ma_collision)
+    pybind11_add_module(_finger_gait MODULE cpp/finger_gait_bindings.cpp)
+    target_link_libraries(_finger_gait PRIVATE ll4ma_collision)
+    install(TARGETS _finger_gait LIBRARY DESTINATION in_grasp)
+  endif()
 endif()
 
 if(IN_GRASP_BUILD_TOOLS)

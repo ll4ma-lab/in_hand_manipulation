@@ -21,6 +21,9 @@ dependencies:
   - eigen
   - libboost-devel
   - tbb-devel
+  # finger relocation collision checking (M8): Bala's FCL + octomap collision layer
+  - fcl=0.7
+  - octomap
   # pagmo_plugins_nonfree and kdl_parser are not on conda-forge: built/vendored by the CMake build (M2)
   # SNOPT 7.5 build (M5, scripts/build_snopt.sh): needs a Fortran compiler; SNOPT itself is never installed from here
   - fortran-compiler

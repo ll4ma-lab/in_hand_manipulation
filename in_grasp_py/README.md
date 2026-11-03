@@ -140,12 +140,13 @@ With `IN_GRASP_SNOPT_LIB` set when CMake configures, ctest also runs the smoke t
 | `src/in_grasp/bench.py`, `metrics.py` | the benchmark runner and its error metrics (port of `error_api.py`) |
 | `src/in_grasp/kinematics.py` | `HandModel` FK in `palm_link`, pose conventions, the planner's object-follows-thumb rule |
 | `src/in_grasp/data.py`, `objects.py`, `assets.py`, `paths.py` | benchmark CSVs and trajectories, YCB meshes, the URDF with vendored meshes, file locations |
+| `src/in_grasp/gait_data.py`, `collision.py`, `binvox.py` | finger gaiting (M8, in progress): Bala's recorded gait runs, his FCL collision layer (`_finger_gait`), object voxelisation |
 | `src/in_grasp/fit_objects.py`, `sdf.py`, `object_placements.json` | per-grasp fit of each YCB mesh's pose in Bala's object frame, signed-distance grids, the fitted poses |
 | `src/in_grasp/_<variant>` | extension modules (built from `cpp/`) |
 | `cpp/` | planner shell, bindings, smoke test, vendored ll4ma pieces, SNOPT shim |
 | `scripts/` | `install_ppnf.sh` (SNOPT plugin), `build_snopt.sh` (SNOPT, outside the repo) |
 | `results/` | benchmark results |
-| `tests/` | pytest suite (91 tests; SNOPT ones skip without SNOPT) |
+| `tests/` | pytest suite (99 tests; SNOPT and gait ones skip without them) |
 
 ## Known issues
 

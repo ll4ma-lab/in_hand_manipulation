@@ -411,6 +411,17 @@ Checkpoints: G0 ground truth (his 20 usable recorded runs `grasp_gaits/python/sv
 - [x] `ll4ma_collision_wrapper` at its 2018-04-12 commit `391e5e6` (the version his 2018 relocation used) fetched from Bitbucket for the port: `libs/fcl/collision_checker` (FCL + octomap; ROS only in its header), `pcl_add/pcl_eigen_conversion` (binvox → octree via PCL). Its `package.xml` declares no license (`TODO`).
 - Tests: `tests/test_gait_data.py`.
 
+**G1 Collision layer: done (2026-11-03).**
+- [x] Vendored Bala's 2018 FCL collision layer without ROS (provenance and every change in `cpp/third_party/ll4ma/README.md`): `fcl_ccheck::handEnv` (`in_hand_collision_lib@15c9c78`) on `ll4ma_collision_wrapper@391e5e6`'s `collisionChecker` (URDF collision primitives → FCL shapes; object binvox → octomap octree → FCL boxes; libccd signed distance, negative when penetrating). Static library `ll4ma_collision`; Python access through the new module `in_grasp._finger_gait` (`HandEnv`) and `in_grasp.collision.HandCollision`.
+- [x] conda-forge `fcl` 0.7 and `octomap` 1.10 added to the env and `environment.yml` (the install only added fcl, libccd-double and octomap).
+- [x] `binvox.py` replaces Patrick Min's `binvox` tool: cells on the octree's 2 mm lattice (his `handEnv(0.002)`), occupied when the cell centre is inside the mesh, in the layout his loader reads. Cached under `~/.cache/in_grasp/binvox/`.
+- [x] The collision links are his 2018 server's 12 (`BALA_LINKS`), including `thumb_link_2` listed twice (so `thumb_link_3` is never checked), as he had it.
+- Tests (`tests/test_collision.py`): sphere-to-cube distances to 1 mm, penetration negative, and on his banana run the fingertip spheres penetrate by their 12 mm radius (his contact model puts the tip frame on the surface).
+
+**Findings:**
+- **FCL version semantics:** the 2018 FCL returned nearest points in each object's frame and his code transformed them to the world frame; FCL ≥ 0.6 already returns world-frame points, so the transform is removed (otherwise the points are off by one object transform, which would corrupt his collision gradients `sign(d)·J·(p2 − p1)`).
+- **Two octomaps:** the first pip build found ROS 2 Humble's octomap 1.9 (`/opt/ros/humble/share/octomap`) through CMake's package registry while FCL links the env's 1.10; the module loaded both and aborted with a double free at exit. CMake now prefers `$CONDA_PREFIX` and ignores the package registry; an existing `_skbuild/` cache needs `CMakeCache.txt` deleted once.
+
 ### Future work
 Tracked here; not scheduled.
 - **F1 ROS Noetic node** wrapping the `in_grasp` core library, keeping `InGraspManipulation.srv`. Then **F2 Humble**. See [docs/ROS_MIGRATION_TODO.md](docs/ROS_MIGRATION_TODO.md).
@@ -553,6 +564,10 @@ Everything else (≈200 Python 2 files) stays untouched as legacy.
 | 2026-11-03 | `shift_inequalities` defaults: IPOPT always; SNOPT only for `rr_const` | `rr_const` stalls under SNOPT without it; the benchmark methods reproduce Bala unshifted |
 | 2026-11-03 | Object meshes are placed by a per-grasp fit (`object_placements.json`), not bbox centring | Bala's frame has no geometry; the fit puts the contacting tips on the surface without hand penetration (M7) |
 | 2026-11-03 | M8 keeps Bala's methods: FCL collision as in his 2018 relocation, his contact-target in-grasp step, his gait loop with trajectory relocation | User: "move his method into our modern code base, not change it" |
+| 2026-11-03 | Collision: vendor Bala's 2018 FCL layer (`handEnv` + `collisionChecker`), ROS and PCL stripped; binvox written by our own voxeliser on the octree lattice | Keeps his method; PCL was only needed for loaders the relocation doesn't use |
+| 2026-11-03 | FCL nearest points are not re-transformed (port note in `collision_checker.cpp`) | FCL ≥ 0.6 returns world-frame points; his transform targeted the 2018 FCL's object frames |
+| 2026-11-03 | His duplicated `thumb_link_2` in the collision link list is kept | Port as-is; noted as a known defect (thumb_link_3 unchecked) |
+| 2026-11-03 | CMake prefers `$CONDA_PREFIX` and ignores the package registry | A ROS install's octomap 1.9 got mixed in and crashed the module at exit |
 | 2026-11-03 | `IN_GRASP_SNOPT_LIB` defaults to `~/.local/opt/snopt7/lib/libsnopt7_c_ppnf.so` when present | Where `build_snopt.sh` installs it; SNOPT works in the demo and bench without extra setup |
 | 2026-11-02 | viser in-process (no middleware) | Purely kinematic, single process, simplest |
 | 2026-11-02 | Vendor ROS-stripped minimal copies of `ll4ma_kdl` / `ll4ma_opt_utils` pieces, recording upstream commits | Their catkin packaging can't be used without ROS; only ~5 files needed |
@@ -593,3 +608,4 @@ Everything else (≈200 Python 2 files) stays untouched as legacy.
 - 2026-11-03: M5 complete: ppnf installed (Boost fix); SNOPT C-API shim for ppnf on SNOPT 7.5; SNOPT reproduces all five benchmark methods within tolerance (relaxed-rigidity bit for bit, goal for goal) at 0.01 s median; `shift_inequalities` makes `rr_const` work under SNOPT; extra solver options; SNOPT ctest + 4 tests (85 total).
 - 2026-11-03: M6 complete: README reorganised around a quickstart, console scripts `in-grasp-demo` / `in-grasp-bench`, known limitations brought up to date, version 0.1.0, tag `in-grasp-py-v0.1`. All milestones done; future work is listed in §4.
 - 2026-11-03: M7 complete: per-grasp mesh placement fit (`sdf.py`, `fit_objects.py`, `object_placements.json`, 21 grasps, contacts ≤ 0.25 mm, no penetration); viewers use it; corrected the notes on CSV column 1 (offset D) and grasps per object. M8 (finger gaiting) planned.
+- 2026-11-03: M8 G1: Bala's 2018 FCL collision layer vendored (ROS/PCL-free), `in_grasp._finger_gait.HandEnv`, `collision.py`, `binvox.py`; conda-forge fcl + octomap; FCL nearest-point frame and ROS-octomap mix-up fixed.
