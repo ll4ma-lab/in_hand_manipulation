@@ -403,6 +403,14 @@ Port of Bala's regrasp planner (ICRA 2018, *Geometric In-Hand Regrasp Planning: 
 
 Checkpoints: G0 ground truth (his 20 usable recorded runs `grasp_gaits/python/svd_r_*.p`, frames, collision-wrapper sources), G1 FCL collision layer, G2 finger relocation, G3 contact-target in-grasp, G4 gait loop, G5 viewer (`in-grasp-demo --gait`), G6 validation against his runs.
 
+**G0 Ground truth: done (2026-11-03).**
+- [x] `gait_data.py` reads his recorded runs without ROS (`load_gait_run`, `available_gait_runs`): Python 2 genpy pickles, read with small message stand-ins. 20 of the 25 `svd_r_*` runs are usable (banana, mustard_bottle, soft_scrub = YCB bleach cleanser, sugar_box; the pringles chips can mesh isn't in the workspace).
+- [x] Frames match ours: FK of the recorded joints with `allegro.urdf` puts the fingertip frames on the recorded contacts (median < 0.5 mm, max 5.2 mm on a few thumbs), and the contacts lie on the YCB `google_16k` mesh at the recorded object pose (< 0.5 mm). His "contact" is the fingertip frame origin (our tip-sphere centre) on a mesh vertex; there is no tip radius in the gait code.
+- [x] Every run alternates relocation steps that move one finger's joints with an in-grasp step that moves the object and all joints, as `automated_gait_planner.py` does. The finger order is per run: [0,1,2,3], but [3,2,1,0] for sugar_box (the script at HEAD hard-codes [0,1,2,3]), so the port takes the order as a parameter.
+- [x] His baseline on the 20: 12 stopped below 1 cm (banana 5/5, soft_scrub 4/5, sugar_box 2/5, mustard_bottle 1/5); 8 hit the 10-iteration cap.
+- [x] `ll4ma_collision_wrapper` at its 2018-04-12 commit `391e5e6` (the version his 2018 relocation used) fetched from Bitbucket for the port: `libs/fcl/collision_checker` (FCL + octomap; ROS only in its header), `pcl_add/pcl_eigen_conversion` (binvox → octree via PCL). Its `package.xml` declares no license (`TODO`).
+- Tests: `tests/test_gait_data.py`.
+
 ### Future work
 Tracked here; not scheduled.
 - **F1 ROS Noetic node** wrapping the `in_grasp` core library, keeping `InGraspManipulation.srv`. Then **F2 Humble**. See [docs/ROS_MIGRATION_TODO.md](docs/ROS_MIGRATION_TODO.md).
