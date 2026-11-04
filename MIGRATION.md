@@ -560,6 +560,15 @@ Goal (user, 2026-11-04): bring his code over **as is**: run it on Python 3 and p
   - Identical on our side: his rr_const problem source (unchanged since his server commit), his server's options, `c_tol` 1e-4, and the SNOPT build.
   - Left to check: his 2017 ppnf fork and `snopt-interface`, against upstream ppnf and our shim (F5). The shift stays rr_const's SNOPT default until then.
 
+**F5 groundwork (2026-11-04).**
+- **His 2017 C++ gait sources at HEAD are the run-era versions:**
+  - relocation: `in_hand_manipulation/src/finger_gaiting_sd_server.cpp` + `problems/finger_gaiting_fns_sd.cpp`, last changed 2017-10-18;
+  - in-grasp: `in_grasp_manipulation/src/old/in_grasp_{sd,dpt,gait_traj}_server.cpp` + `problems/old/in_grasp_gait{,_traj}.cpp`, identical to the 2017-10-16 subtree import, moved in 2019.
+- **`optimization_pkg` pin: `ll4ma_opt_utils@4936713` (2017-10-27).** It is the last revision with `wrapper/pagmo_wrapper{,_full}.hpp` and `pagmo_opt/problems/trajectory_optimization{,_full}.hpp`, which d20cfb1 moved to ll4ma_planner the same day. Against 318341a (2017-09-28) the headers differ only in include paths.
+- **`pcl_mesh_tools`:** `opt_problem_full.hpp` includes `pcl_mesh_tools/collision_checker/convex_collision_checker.h`, a path that predates the repo's 2017-12-28 restructure (aeb4c55, `libs/`). So the pin is before that.
+- **`ll4ma_kdl`:** 2017-10…12 revisions to compare with the vendored 2022 `robot_kdl`.
+- **Run date unknown:** his pickles carry no ROS timestamps. It lies between the servers' Sept–Oct 2017 versions and the commit on 2018-01-09. F6's step-level reproduction settles which revisions match.
+
 ### Future work
 Tracked here; not scheduled.
 - **F1 ROS Noetic node** wrapping the `in_grasp` core library, keeping `InGraspManipulation.srv`. Then **F2 Humble**. See [docs/ROS_MIGRATION_TODO.md](docs/ROS_MIGRATION_TODO.md).
