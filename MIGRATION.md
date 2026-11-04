@@ -26,7 +26,7 @@ is to run it from Python 3 and drive interactive [viser](https://viser.studio) d
 | M6 Polish | **done** | 1–2 d | Quickstart README, `in-grasp-demo` / `in-grasp-bench`, known limitations, tag `in-grasp-py-v0.1` |
 | M7 Object placement in the viewers | **done** | ~1 d | Per-grasp fit of each YCB mesh in Bala's object frame: contacts on the surface (≤ 0.25 mm), no hand penetration |
 | M8 Finger gaiting | **superseded by M9** (audit 2026-11-04) | ~2–3 wk | G1/G2 (his 2018 relocation + collision) kept; G3/G4 removed: they changed his methods and were validated against misread data |
-| M9 Faithful gait port | in progress (F0–F2 done) | ~2–3 wk | Port his 2017 gait code as is: Python 3 copies of his Python (on pyOpt + his SNOPT build), his C++ servers compiled unmodified; establish which produced his recorded runs |
+| M9 Faithful gait port | in progress (F0–F3 done) | ~2–3 wk | Port his 2017 gait code as is: Python 3 copies of his Python (on pyOpt + his SNOPT build), his C++ servers compiled unmodified; establish which produced his recorded runs |
 
 Rough total: 2.5–4 weeks for one developer.
 
@@ -560,6 +560,21 @@ Goal (user, 2026-11-04): bring his code over **as is**: run it on Python 3 and p
   - Identical on our side: his rr_const problem source (unchanged since his server commit), his server's options, `c_tol` 1e-4, and the SNOPT build.
   - Left to check: his 2017 ppnf fork and `snopt-interface`, against upstream ppnf and our shim (F5). The shift stays rr_const's SNOPT default until then.
 
+**F3 pyOpt itself, with his SNOPT build: done (2026-11-04).**
+- **The fork is pyOpt 1.2.0 for Python 3.** `~/pkgs/bala_deps/pyOpt` is the madebr fork at 635f120. Compared with 1.2.0 (eee7d9a) after `2to3`, docstrings stripped, the only changes in `pySNOPT` and the core classes are:
+  - Python 3 / NumPy (`<>`, `xrange`, `numpy.float` → `float`, bytes file names, `IOError` → `OSError`);
+  - MPI internals and an attribute rename (`h_start` → `hot_start`);
+  - an `is_gradient` flag that is set and never read.
+
+  The f2py signature file and `openunit.f` differ only in whitespace. pyOpt's f2py signatures (`snoptc`, `snmemb`, `sninit`, `snset*`, `snget*`) match SNOPT 7.5's argument lists.
+- [x] **`scripts/build_pyopt.sh`** builds it into the env from a clone in `~/.cache/in_grasp/pyopt-build`. SNOPT's own 41 compiled Fortran sources go into `pyOpt/pySNOPT/source/`, as pyOpt's install instructions say. Build-copy changes, all environment:
+  - only pySNOPT is compiled; the other optimizers are installed as Python packages without extensions, which their `__init__` files tolerate;
+  - `SETUPTOOLS_USE_DISTUTILS=stdlib` for `numpy.distutils`;
+  - gfortran 15 legacy flags;
+  - `pyOpt.SNOPT` is exported, as 1.2.0's auto-import did; the fork lists only free optimizers;
+  - NumPy ≥ 1.24 f2py layout for pySNOPT's character arguments: S8 arrays instead of S1 (n, 8), and byte strings for `start` / `ProbNm`. Without it SNOPT gets `nNames = 8`, and the problem name and start arrive as one letter.
+- [x] **`tests/test_pyopt.py`.** TP37 through `pyOpt.SNOPT` with his kinematic server's options solves to f* = −3456, x* = [24, 12, 12], INFO 1. The summary file reads "SNOPT 7.5-1.4 (Dec 2015)", has the same "Keyword not recognized: IPRINT/ISUMM" lines as his and "Problem name SNOPT". All 17 size-independent options (tolerances, elastic weight, function precision, step limit, line search, verify / derivative level, crash, scale, …) equal those in his `grasp_gaits/deprecated/SNOPT_summary.out`.
+
 **F5 groundwork (2026-11-04).**
 - **His 2017 C++ gait sources at HEAD are the run-era versions:**
   - relocation: `in_hand_manipulation/src/finger_gaiting_sd_server.cpp` + `problems/finger_gaiting_fns_sd.cpp`, last changed 2017-10-18;
@@ -775,3 +790,4 @@ Everything else (≈200 Python 2 files) stays untouched as legacy.
 - 2026-11-04: M8 G4: his kinematic relocation ported (`KinematicRelocation`); under SNOPT 7.5 it doesn't move fingers from his recorded starts (his stability constraint is violated with a zero gradient there); fingertip-IK proxy converges 4/20 vs his 12/20; in-grasp `target_term` selectable.
 - 2026-11-04: Port fidelity audit; M8 superseded by M9 (faithful gait port). F0: recorded targets de-aliased (his loop stored the final targets in every entry), `load_gait_input` for his input files; his SNOPT was 7.5-1.4 like ours; his recorded runs most likely came from his C++ servers.
 - 2026-11-04: M9 F1: the M8 changes to his gait methods removed (contact_in_grasp, kinematic_relocation rewrite, gait.py, gait_bench.py). F2: per-variant SNOPT options as in his servers, SNOPT default; benchmark unchanged bit for bit; rr_const still needs the shift under SNOPT with his options.
+- 2026-11-04: M9 F3: pyOpt (madebr fork = 1.2.0 + Python 3 only, audited) built against SNOPT 7.5-1.4 by `scripts/build_pyopt.sh`; reproduces TP37 and his recorded SNOPT option block.

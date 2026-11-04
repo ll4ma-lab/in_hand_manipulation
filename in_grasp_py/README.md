@@ -89,7 +89,7 @@ The results from 2026-11-03 are in `results/`. With SNOPT, all five methods matc
 
 ## SNOPT
 
-SNOPT is licensed: its source and binaries stay outside this repo. Two pieces are needed:
+SNOPT is licensed: its source and binaries stay outside this repo. The pieces:
 
 1. **The pagmo plugin**, `pagmo_plugins_nonfree`, which isn't on conda-forge. This builds it into the env:
    ```bash
@@ -98,6 +98,11 @@ SNOPT is licensed: its source and binaries stay outside this repo. Two pieces ar
 2. **SNOPT itself.** `scripts/build_snopt.sh` builds the distribution zip (SNOPT 7.5-1.4, `~/Downloads/snopt7.zip`) into `~/.local/opt/snopt7` with the env's compilers. It also builds `libsnopt7_c_ppnf.so` from `cpp/snopt_shim/`. SNOPT 7.5's own C interface doesn't match the one the plugin loads, so this small shim provides it.
    ```bash
    conda activate ihm && bash in_grasp_py/scripts/build_snopt.sh   # [snopt7.zip] [prefix]
+   ```
+
+3. **pyOpt, for Bala's Python gait servers** (MIGRATION.md M9). `scripts/build_pyopt.sh` builds pyOpt (the Python 3 port of pyOpt 1.2.0, cloned to `~/pkgs/bala_deps/pyOpt`) with its SNOPT interface compiled from the same SNOPT source, and installs it into the env:
+   ```bash
+   conda activate ihm && bash in_grasp_py/scripts/build_pyopt.sh   # [pyOpt clone] [SNOPT source]
    ```
 
 Then reinstall the package; CMake prints `SNOPT support ON`. `SolverOptions(solver="snopt")`, the demo's Solver folder and `in-grasp-bench --solver snopt` find the library at `~/.local/opt/snopt7/lib/libsnopt7_c_ppnf.so`, or wherever `IN_GRASP_SNOPT_LIB` points. Without the plugin, everything runs with IPOPT, and the SNOPT tests are skipped.
@@ -152,9 +157,9 @@ With `IN_GRASP_SNOPT_LIB` set when CMake configures, ctest also runs the smoke t
 | `src/in_grasp/fit_objects.py`, `sdf.py`, `object_placements.json` | per-grasp fit of each YCB mesh's pose in Bala's object frame, signed-distance grids, the fitted poses |
 | `src/in_grasp/_<variant>` | extension modules (built from `cpp/`) |
 | `cpp/` | planner shell, bindings, smoke test, vendored ll4ma pieces, SNOPT shim |
-| `scripts/` | `install_ppnf.sh` (SNOPT plugin), `build_snopt.sh` (SNOPT, outside the repo) |
+| `scripts/` | `install_ppnf.sh` (SNOPT plugin), `build_snopt.sh` (SNOPT, outside the repo), `build_pyopt.sh` (pyOpt with SNOPT, for Bala's Python servers) |
 | `results/` | benchmark results |
-| `tests/` | pytest suite (133 tests; SNOPT and gait ones skip without them) |
+| `tests/` | pytest suite (134 tests; SNOPT and gait ones skip without them) |
 
 ## Known issues
 
