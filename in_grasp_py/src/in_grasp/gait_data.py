@@ -11,6 +11,20 @@ Frames: everything is in ``palm_link``. A "contact" is the fingertip frame
 origin (the tip sphere's centre in ``allegro.urdf``) placed on a vertex of the
 object's YCB ``google_16k`` mesh at the object pose; FK of the recorded joints
 reproduces the recorded contacts (G0).
+
+Two recording artefacts of his loop (MIGRATION.md, port fidelity audit):
+
+- **Targets are aliased.** The loop appended the same target list to every entry and moved
+  those points in place after each in-grasp move (AGP:348-395), so every recorded entry
+  holds the *final* targets. The loader restores each state's targets by carrying the
+  recorded ones back with the object: ``T_k · T_final⁻¹ · recorded``. That reproduces the
+  start targets his loop computed from its input file (``load_gait_input``) exactly.
+- **Contacts are stale.** The contacts stored with a state are the ones his loop last read:
+  at the start, then before each in-grasp move (stored from that in-grasp state on).
+
+The inputs his loop started from are ``r_<object>_<i>.p`` (``load_gait_input``): the start
+state of entry 0, and targets from entry -2 placed relative to the start object pose
+(AGP:313-331).
 """
 
 from __future__ import annotations
@@ -92,7 +106,7 @@ def _joints(msg) -> np.ndarray:
 class GaitState:
     object_pose: np.ndarray  # (4, 4) in palm_link
     joints: np.ndarray  # (16,)
-    targets: np.ndarray  # (4, 3) desired contacts, palm_link
+    targets: np.ndarray  # (4, 3) desired contacts at this state, palm_link (de-aliased, see above)
     # (4, 3) contacts (nearest mesh vertex to each fingertip) as his loop last read them: at the start
     # and before each in-grasp move (stored from the in-grasp state on, not moved with the object).
     # They match this state's joints only at the start; the final errors are for the final joints.
@@ -137,17 +151,50 @@ class GaitRun:
         return GAIT_OBJECTS[self.obj]
 
 
+# His input files name the mustard bottle "mustard".
+INPUT_NAMES = {"mustard_bottle": "mustard"}
+
+
 def gait_run_path(obj: str, index: int, prefix: str = "svd_r") -> Path:
     return RUNS_DIR / f"{prefix}_{obj}_{index}.p"
 
 
+def gait_input_path(obj: str, index: int) -> Path:
+    return RUNS_DIR / f"r_{INPUT_NAMES.get(obj, obj)}_{index}.p"
+
+
+def _load(path: Path):
+    with open(path, "rb") as f:
+        return _Unpickler(f, encoding="latin1").load()
+
+
+def _carry(points: np.ndarray, T_from: np.ndarray, T_to: np.ndarray) -> np.ndarray:
+    """Points fixed on an object that moves from ``T_from`` to ``T_to`` (palm_link)."""
+    M = T_to @ np.linalg.inv(T_from)
+    return points @ M[:3, :3].T + M[:3, 3]
+
+
+def load_gait_input(obj: str, index: int) -> GaitState:
+    """The start his loop computed from ``r_<object>_<i>.p`` (AGP:296-331): the joints, object pose
+    and contacts of entry 0, and the targets of entry -2 placed relative to the start pose."""
+    raw = _load(gait_input_path(obj, index))
+    # His loop read entry -2, the last state before the summary. r_mustard_1.p has the summary
+    # flattened into three entries (his loop would fail on it), so take the last state entry.
+    desired = next(e for e in reversed(raw) if isinstance(e, list) and len(e) >= 4 and hasattr(e[0], "pose"))
+    pose0 = _pose(raw[0][0])
+    targets = _carry(_points(desired[2]), _pose(desired[0]), pose0)
+    return GaitState(pose0, _joints(raw[0][1]), targets, _points(raw[0][3]))
+
+
 def load_gait_run(obj: str, index: int, prefix: str = "svd_r") -> GaitRun:
-    with open(gait_run_path(obj, index, prefix), "rb") as f:
-        raw = _Unpickler(f, encoding="latin1").load()
+    raw = _load(gait_run_path(obj, index, prefix))
+    final_pose = _pose(raw[-2][0])
 
     def state(entry) -> GaitState:
         t = float(entry[4]) if len(entry) > 4 else 0.0
-        return GaitState(_pose(entry[0]), _joints(entry[1]), _points(entry[2]), _points(entry[3]), t)
+        pose = _pose(entry[0])
+        targets = _carry(_points(entry[2]), final_pose, pose)  # de-alias (module docstring)
+        return GaitState(pose, _joints(entry[1]), targets, _points(entry[3]), t)
 
     run = GaitRun(obj, index, state(raw[0]))
     prev = run.start

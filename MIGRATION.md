@@ -25,7 +25,8 @@ is to run it from Python 3 and drive interactive [viser](https://viser.studio) d
 | M5 SNOPT + fidelity check | **done** | 2–4 d | SNOPT 7.5 via ppnf + our C-API shim reproduces all five benchmark methods within tolerance (relaxed-rigidity goal for goal, bit for bit); 0.01 s median solves |
 | M6 Polish | **done** | 1–2 d | Quickstart README, `in-grasp-demo` / `in-grasp-bench`, known limitations, tag `in-grasp-py-v0.1` |
 | M7 Object placement in the viewers | **done** | ~1 d | Per-grasp fit of each YCB mesh in Bala's object frame: contacts on the surface (≤ 0.25 mm), no hand penetration |
-| M8 Finger gaiting | in progress (G0–G3, G5 done; G4 open) | ~2–3 wk | Port the ICRA 2018 gait loop, the 2018 finger relocation (FCL collision) and the contact-target in-grasp step |
+| M8 Finger gaiting | **superseded by M9** (audit 2026-11-04) | ~2–3 wk | G1/G2 (his 2018 relocation + collision) kept; G3/G4 removed: they changed his methods and were validated against misread data |
+| M9 Faithful gait port | in progress (F0) | ~2–3 wk | Port his 2017 gait code as is: Python 3 copies of his Python (on pyOpt + his SNOPT build), his C++ servers compiled unmodified; establish which produced his recorded runs |
 
 Rough total: 2.5–4 weeks for one developer.
 
@@ -396,6 +397,8 @@ Bala's object frame has no geometry behind it: `T_obj(0) = FK_thumb_tip(q0) · [
 - The placement is a plausible fit, not ground truth: the real object orientation in the hand was never recorded, so rotations that keep the three contacts and avoid the hand are equally valid; the weak centroid prior picks one.
 
 ### M8 Finger gaiting (~2–3 wk)
+> **Superseded by M9 (2026-11-04).** The port fidelity audit (M9) found that this milestone changed his methods (G3, G4) and compared against misread recordings (every recorded state holds the final targets) and the wrong servers (his recorded runs most likely came from his C++ servers). Findings below that compare with his runs (G2 first-iteration reach, G3, G4) are invalid. G0's loader (now de-aliasing the targets), G1 and G2 stay as the port of his 2018 relocation.
+
 Port of Bala's regrasp planner (ICRA 2018, *Geometric In-Hand Regrasp Planning: Alternating Optimization of Finger Gaits and In-Grasp Manipulation*), keeping his formulations and collision method (decision log, 2026-11-03):
 - the gait loop `grasp_gaits/python/automated_gait_planner.py` (relocate fingers [0,1,2,3] toward target contacts, contacts = nearest mesh vertex, stop below 1 cm, SVD rigid fit with 0.08 translation scale, in-grasp move, ≤10 iterations);
 - finger relocation as his hardware-tested 2018 trajectory problem (`git show 15c9c78:finger_relocation/src/problem/finger_gait.cpp`, shell `fg_server.cpp`) with its FCL collision (`fcl_ccheck::handEnv` from `in_hand_collision_lib@15c9c78`: URDF link primitives vs an octree of the object);
@@ -479,6 +482,63 @@ His gait-time in-grasp solver (`in_grasp_manipulation/python/in_grasp_sd_server.
 **G5 Viewer: done (2026-11-03).**
 - [x] `viz/gait.py`, `in-grasp-demo --gait [--run banana_0]`: plays his recorded runs (each recorded single configuration interpolated from the previous one) with the targets (green, riding with the object) and fingertips (orange), a caption per segment and his per-iteration error table; "Plan this run" plans the selected run with the ported loop on a background thread (relocation T and iteration cap selectable) and plays the plan. `HandScene.set_object` takes any mesh.
 - Tests (`tests/test_viz_gait.py`): recorded frames hit every recorded state; planned frames carry the targets with the object; the GUI's run, source and plan controls (planning stubbed).
+
+### M9 Faithful gait port (~2–3 wk; checkpoints F0–F8)
+Goal (user, 2026-11-04): bring his code over **as is**: run it on Python 3 and pull the core out of ROS, so that it runs in viser and later in other simulators. Plan: `/home/joe/.claude/plans/make-a-high-level-whimsical-duckling.md`.
+
+#### Port fidelity audit (2026-11-04)
+**Faithful (M0–M7, the relaxed-rigidity in-grasp planner).**
+- His method sources are compiled unmodified. His service handler is ported line for line (`cpp/planner.cpp` vs `in_grasp_server.cpp`).
+- The vendored ll4ma pieces differ only as their README lists.
+- SNOPT reproduces his benchmark; relaxed rigidity matches bit for bit.
+- Environment changes, all necessary: tf math copy, file-based `robotKDL`, upstream pagmo/ppnf + shim, matrix poses, MUMPS on one thread, timing.
+- Shell fixes: finger offsets by id (toggle `legacy_finger_offsets`), seed clamped to bounds, request validation.
+- Additions: IPOPT, presets, `plan_two_stage`, warm start, viewers, M7 placements (viewer only).
+
+**To fix in M0–M6 (F2).**
+1. Every variant gets his *benchmark* SNOPT options (rr_cost server, 2019-07). His rr_const server used `Scale option 0`, `Verify level -1`, `Time limit 5`, `Function precision 1e-10`, so "rr_const stalls unshifted" (M5) was never tested with his rr_const options.
+2. `shift_inequalities` also tightens SNOPT's feasibility tolerance to 1e-6 (ppnf reads it from `c_tol`).
+3. IPOPT is the default solver everywhere, contrary to "SNOPT stays primary".
+4. Population seed 0 instead of random (matters only with `initialize_opt=False`).
+
+**M8: what went wrong.**
+- **Misread recordings (our bug).** His loop appended one shared target list to every recorded entry and moved those points in place after each in-grasp move (AGP:348-395), so every state of every `svd_r_*.p` holds the *final* targets. Our start targets were 7–40 mm off per finger on banana_0 and up to 129 mm elsewhere. Fixed in F0.
+- **Wrong servers assumed.** As committed, the Python servers can't answer his committed client:
+  - `relocate_finger_kinematic_server.py` returns 3 of the response's 4 fields;
+  - `in_grasp_sd_server.py` reads `f_index[i].data` on an `int16[]` and crashes on `linear_finger_poses` at T = 10.
+
+  The recorded joints never take `index_joint_2` below 0.0. That matches `in_grasp_manipulation/urdf/allegro.urdf`, which his C++ servers load, not the ll4ma URDF (−0.274) that the Python server's model loads. Likely sources (to be settled by reproduction, F6):
+  - relocation: `in_hand_manipulation/src/finger_gaiting_sd_server.cpp` + `problems/finger_gaiting_fns_sd.cpp`;
+  - in-grasp: one of `in_grasp_manipulation/src/old/in_grasp_{sd,dpt,gait_traj}_server.cpp` + `problems/old/in_grasp_gait*.cpp`.
+- **Wrong explanation (G4).** His SNOPT was **7.5-1.4**, the same build as ours (`grasp_gaits/python/SNOPT_summary.out`, pyOpt's `SNOPTC`), so "SNOPT's elastic mode changed since 2017" is false.
+- **His methods changed (removed in F1):**
+  - modified in-grasp target terms (workspace "fix", pull-to-contacts, `target_term`);
+  - finite-difference gradients instead of his steering gradients;
+  - an SDF-grid L1 approximation;
+  - `champion_x` instead of SNOPT's final point;
+  - split velocity rows;
+  - his 2018 trajectory relocation inside his 2017 loop, run two-stage;
+  - `reject_failed_relocations`;
+  - `rigid_transform` / `d_obj_pose` dropped;
+  - C++ rewrites of his Python servers.
+- **Kept as his 2018 component:** `finger_gait.cpp` / `point_jacobian.cpp` (verbatim @15c9c78), the `fg_server` shell port, and the FCL collision layer with its documented environment workarounds. Open fidelity notes:
+  - `binvox.py` voxels make the object 0–2 mm thinner than his `.binvox`;
+  - the URDF his 2018 server loaded at runtime isn't recorded.
+
+**His dependencies, recovered** (`~/pkgs/bala_deps/`, full history; his README's `ll4ma_opt_wrapper` is gone):
+- `ll4ma_opt_utils` **is** `optimization_pkg`: package name through 2017-12; `pagmo_wrapper_full.hpp`, `opt_problem_full.hpp` and `trajectory_optimization_full.hpp` 2017-09…10.
+- `ll4ma_collision_wrapper` was `pcl_mesh_tools` (`convex_collision_checker`, libccd).
+- `ll4ma_robots_description` was `urlg_robots_description` (hand convex-hull meshes his C++ servers load).
+- `ll4ma_kdl` (2017 `robot_kdl`, Python `kdl_allegro_model`).
+- His `pagmo_plugins_nonfree` fork (2017), `snopt-interface`, and `madebr/pyOpt` (full original pyOpt history; 1.2.0 = eee7d9a).
+- Lost: the `reachable_cvx_*.ply` hulls of `in_grasp_dpt_server.cpp`.
+
+#### Checkpoints
+**F0 Ground truth + audit: done (2026-11-04).**
+- [x] `gait_data.load_gait_run` de-aliases the targets (`T_k · T_final⁻¹ · recorded`). `load_gait_input` reads his input files `r_<obj>_<i>.p` as his loop did (AGP:296-331; `mustard` names the mustard bottle).
+- [x] The de-aliased start targets equal those computed from the input files to ~1e-17 on 24 of the 25 runs, pringles included.
+  - mustard_bottle_1 is the exception (38 mm): its input file has the summary flattened into three entries, so his loop as committed would fail on it, and the file can't have produced that run.
+- [x] This audit; the superseded decision-log rows are marked.
 
 ### Future work
 Tracked here; not scheduled.
@@ -621,19 +681,24 @@ Everything else (≈200 Python 2 files) stays untouched as legacy.
 | 2026-11-03 | Our own shim (`libsnopt7_c_ppnf.so`) provides ppnf's SNOPT C API on SNOPT 7.5 | 7.5's bundled interface has a different `snProblem` and no `solveA`; the shim needs no further downloads and reproduces Bala's results |
 | 2026-11-03 | `shift_inequalities` defaults: IPOPT always; SNOPT only for `rr_const` | `rr_const` stalls under SNOPT without it; the benchmark methods reproduce Bala unshifted |
 | 2026-11-03 | Object meshes are placed by a per-grasp fit (`object_placements.json`), not bbox centring | Bala's frame has no geometry; the fit puts the contacting tips on the surface without hand penetration (M7) |
-| 2026-11-03 | M8 keeps Bala's methods: FCL collision as in his 2018 relocation, his contact-target in-grasp step, his gait loop with trajectory relocation | User: "move his method into our modern code base, not change it" |
+| 2026-11-03 | ~~M8 keeps Bala's methods: FCL collision as in his 2018 relocation, his contact-target in-grasp step, his gait loop with trajectory relocation~~ **Superseded 2026-11-04 (M9)** | User: "move his method into our modern code base, not change it" |
 | 2026-11-03 | Collision: vendor Bala's 2018 FCL layer (`handEnv` + `collisionChecker`), ROS and PCL stripped; binvox written by our own voxeliser on the octree lattice | Keeps his method; PCL was only needed for loaders the relocation doesn't use |
 | 2026-11-03 | FCL nearest points are not re-transformed (port note in `collision_checker.cpp`) | FCL ≥ 0.6 returns world-frame points; his transform targeted the 2018 FCL's object frames |
 | 2026-11-03 | His duplicated `thumb_link_2` in the collision link list is kept | Port as-is; noted as a known defect (thumb_link_3 unchecked) |
-| 2026-11-03 | Finger relocation = his 2018 hardware-tested trajectory problem, vendored verbatim, behind a port of his 2018 service | User's choice of a working gait planner with collision-free relocation trajectories |
+| 2026-11-03 | Finger relocation = his 2018 hardware-tested trajectory problem, vendored verbatim, behind a port of his 2018 service (kept as his 2018 component; **no longer in the gait loop**, 2026-11-04) | User's choice of a working gait planner with collision-free relocation trajectories |
 | 2026-11-03 | Pairwise signed distance: distance, or −analytic/SAT penetration depth (port note in `collision_checker.cpp`) | FCL 0.7's libccd EPA segfaults on contained shapes, which his contact constraint creates |
-| 2026-11-03 | Contact-target in-grasp: port with the workspace term fixed to pull targets outside a workspace onto it, true (finite-difference) gradients | User's choice; as written, the term was inactive or pushed the wrong way, and his recorded in-grasp steps didn't bring targets into reach |
+| 2026-11-03 | ~~Contact-target in-grasp: port with the workspace term fixed~~ **Superseded 2026-11-04 (M9): removed** — to pull targets outside a workspace onto it, true (finite-difference) gradients | User's choice; as written, the term was inactive or pushed the wrong way, and his recorded in-grasp steps didn't bring targets into reach |
 | 2026-11-03 | Object distance visits octree boxes by AABB lower bound (exact) | The full loop over ~10⁴ boxes per link made relocation unusably slow |
 | 2026-11-03 | CMake prefers `$CONDA_PREFIX` and ignores the package registry | A ROS install's octomap 1.9 got mixed in and crashed the module at exit |
 | 2026-11-03 | `IN_GRASP_SNOPT_LIB` defaults to `~/.local/opt/snopt7/lib/libsnopt7_c_ppnf.so` when present | Where `build_snopt.sh` installs it; SNOPT works in the demo and bench without extra setup |
-| 2026-11-03 | Gait in-grasp step: the target term is the L1 distance from each target to where its finger touches the object at the start (palm_link); the workspace distance is only reported | User's choice (G4): with the workspace term the loop stalled once targets were inside the coarse workspace meshes; this is the intent of the SVD rigid fit his loop computed and never used |
-| 2026-11-03 | Gait relocation is two-stage: a single-configuration solve (T = 1) finds the end configuration, then his trajectory problem (T = 10) starts from the joint-space line to it | User's choice (G4): cold-started T = 10 relocations took up to 241 s and often ended infeasible |
-| 2026-11-04 | Gait loop relocation = port of his kinematic server (`relocate_finger_kinematic_server.py`, what his recorded runs used), with his 2018 problem planning the finger motions for the viewer | User's choice after G4 showed his 2018 problem stalls the loop; supersedes the two-stage row above for the loop's end configurations (pending: the port doesn't reproduce his steps under SNOPT 7.5, G4) |
+| 2026-11-03 | ~~Gait in-grasp step: the target term is~~ **Superseded 2026-11-04 (M9): removed** — the L1 distance from each target to where its finger touches the object at the start (palm_link); the workspace distance is only reported | User's choice (G4): with the workspace term the loop stalled once targets were inside the coarse workspace meshes; this is the intent of the SVD rigid fit his loop computed and never used |
+| 2026-11-03 | ~~Gait relocation is two-stage~~ **Superseded 2026-11-04 (M9): removed** — a single-configuration solve (T = 1) finds the end configuration, then his trajectory problem (T = 10) starts from the joint-space line to it | User's choice (G4): cold-started T = 10 relocations took up to 241 s and often ended infeasible |
+| 2026-11-04 | ~~Gait loop relocation = port of his kinematic server~~ **Superseded 2026-11-04 (M9): the C++ rewrite is removed; his Python server is ported as Python 3 instead** — (`relocate_finger_kinematic_server.py`, what his recorded runs used), with his 2018 problem planning the finger motions for the viewer | User's choice after G4 showed his 2018 problem stalls the loop; supersedes the two-stage row above for the loop's end configurations (pending: the port doesn't reproduce his steps under SNOPT 7.5, G4) |
+| 2026-11-04 | **The port is of his code as is**: his C++ compiled unmodified (at the revision contemporaneous with what's being reproduced), his Python as minimal-diff Python 3 copies; only environment changes and toggleable shell fixes, each listed in a provenance README | User: "bring over his code as is, simply make it run on python 3 and pull the core things out of ros" |
+| 2026-11-04 | All M8 changes to his gait methods are removed (git history keeps them) | User's choice after the audit |
+| 2026-11-04 | His Python servers run on pyOpt itself (madebr fork audited against 1.2.0, built against the same SNOPT 7.5-1.4 source), not on a reimplementation | His recorded `SNOPT_summary.out` shows pyOpt's `SNOPTC` on 7.5-1.4: this is his exact path |
+| 2026-11-04 | Recorded targets are de-aliased in the loader; provenance of his recorded runs is decided by reproducing single steps with each candidate server | His loop stored one shared target list; the committed Python servers can't answer his committed client |
+| 2026-11-04 | His missing dependencies are read from the user's clones in `~/pkgs/bala_deps/` (ll4ma-lab GitHub / robot-learning Bitbucket), vendored only as needed, with provenance | `ll4ma_opt_wrapper` is gone; `optimization_pkg` = `ll4ma_opt_utils` history, `pcl_mesh_tools` = `ll4ma_collision_wrapper` history |
 | 2026-11-02 | viser in-process (no middleware) | Purely kinematic, single process, simplest |
 | 2026-11-02 | Vendor ROS-stripped minimal copies of `ll4ma_kdl` / `ll4ma_opt_utils` pieces, recording upstream commits | Their catkin packaging can't be used without ROS; only ~5 files needed |
 | 2026-11-02 | Method `.cpp` files compiled unmodified from their original location | Single source of truth; fidelity |
@@ -678,3 +743,4 @@ Everything else (≈200 Python 2 files) stays untouched as legacy.
 - 2026-11-03: M8 G3: his contact-target in-grasp step ported (`contact_in_grasp`) with the workspace term fixed per the user; targets now move toward the workspaces.
 - 2026-11-03: M8 G4/G5: in-grasp target term pulls targets to the contacts and two-stage relocation (user's choices); still not converging; found that his recorded runs used a kinematic relocation without collision (`relocate_finger_kinematic_server.py`). Gait viewer `in-grasp-demo --gait`; recorded contacts are as last read; `gait_bench.py`.
 - 2026-11-04: M8 G4: his kinematic relocation ported (`KinematicRelocation`); under SNOPT 7.5 it doesn't move fingers from his recorded starts (his stability constraint is violated with a zero gradient there); fingertip-IK proxy converges 4/20 vs his 12/20; in-grasp `target_term` selectable.
+- 2026-11-04: Port fidelity audit; M8 superseded by M9 (faithful gait port). F0: recorded targets de-aliased (his loop stored the final targets in every entry), `load_gait_input` for his input files; his SNOPT was 7.5-1.4 like ours; his recorded runs most likely came from his C++ servers.
