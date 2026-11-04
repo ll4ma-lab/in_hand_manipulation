@@ -575,6 +575,18 @@ Goal (user, 2026-11-04): bring his code over **as is**: run it on Python 3 and p
   - NumPy ≥ 1.24 f2py layout for pySNOPT's character arguments: S8 arrays instead of S1 (n, 8), and byte strings for `start` / `ProbNm`. Without it SNOPT gets `nNames = 8`, and the problem name and start arrive as one letter.
 - [x] **`tests/test_pyopt.py`.** TP37 through `pyOpt.SNOPT` with his kinematic server's options solves to f* = −3456, x* = [24, 12, 12], INFO 1. The summary file reads "SNOPT 7.5-1.4 (Dec 2015)", has the same "Keyword not recognized: IPRINT/ISUMM" lines as his and "Problem name SNOPT". All 17 size-independent options (tolerances, elastic weight, function precision, step limit, line search, verify / derivative level, crash, scale, …) equal those in his `grasp_gaits/deprecated/SNOPT_summary.out`.
 
+**Run-era service definitions (2026-11-04).** The runs were recorded with the definitions from before ddbda3c, the commit that added the pickles and rewrote `RelocateFingerKin` for the 2018 collision work. Only the earlier field order fits his gait loop's positional calls:
+- `RelocateFingerKin` (`grasp_gaits/srv`, at ddbda3c^): request (obj_pose `PoseStamped`, contact_pts `PointStamped[]`, f_idx, des_contact_pt `PointStamped`, js, T); response (next_contact_pt, n_js, stability_score, joint_traj). His C++ relocation server reads exactly these fields (`req.contact_pts`, `req.T`). His Python kinematic server returns 3 of the 4 response fields, which genpy rejects, so it couldn't have answered.
+- `InGraspManipulationSd` (unchanged since 2017-10-16): request (init_joints, object_pose, des_contact_pts, f_index `int16[]`, T `int16`, weights, desired_object_pose); response (n_js, n_obj_pose, joint_traj). His Python in-grasp server reads `f_index[i].data`, which fails on `int16` elements.
+- `GetHandContact` (`in_hand_manipulation/srv`): request (obj_pose, joint_state, f_index `Int64[]`, transform_points, initial_obj_pose); response (vertex_idx_arr, contact_pts).
+
+So the recorded runs came from his C++ relocation and in-grasp servers (F5). His Python servers are still ported (F4), as his code, with these defects documented.
+
+**F4 environment (2026-11-04).**
+- PyKDL 1.5.4 (conda-forge `python-orocos-kdl`, matching the env's orocos-kdl) and `urdf_parser_py` 0.0.4 (PyPI, the ROS 1 package) are installed.
+- His `handModel.py` also needs `pykdl_utils` (hrl-kdl: `kdl_tree_from_urdf_model`, `KDLKinematics`), which isn't on the machine.
+- Port sources are taken at ddbda3c, the commit that added the recorded runs. All are unchanged since, except `grasp_class.py` and the in-package `kdl_allegro_model.py`. `ll4ma_kdl`'s `kdl_allegro_model.py` is taken at 02a3440, the version current until 2018-03; its `handModel.py` is identical to `in_grasp_manipulation/python/handModel.py`.
+
 **F5 groundwork (2026-11-04).**
 - **His 2017 C++ gait sources at HEAD are the run-era versions:**
   - relocation: `in_hand_manipulation/src/finger_gaiting_sd_server.cpp` + `problems/finger_gaiting_fns_sd.cpp`, last changed 2017-10-18;
