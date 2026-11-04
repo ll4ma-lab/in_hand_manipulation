@@ -49,6 +49,9 @@ struct ContactInGraspRequest
   Eigen::Matrix<double, 4, 3> targets = Eigen::Matrix<double, 4, 3>::Zero();  // per finger, palm_link
   // Where each finger touches the object now (palm_link); default: the fingertips at init_joints.
   std::optional<Eigen::Matrix<double, 4, 3>> contacts;
+  // "contacts": the L1 distance from the targets to the contacts (default); "workspace": the G3 term,
+  // the L1 distance of targets outside their finger's workspace to it.
+  std::string target_term = "contacts";
   std::vector<int> fingers{0, 1, 2, 3};
   int T = 10;
   // His server's hard-coded [wp, wr, wo, wl, max_iter]; wr and wo are divided by T, as he did.

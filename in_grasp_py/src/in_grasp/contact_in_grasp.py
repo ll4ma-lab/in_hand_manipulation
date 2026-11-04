@@ -68,9 +68,11 @@ class ContactInGrasp:
         T: int = 10,
         options: SolverOptions | None = None,
         weights=BALA_WEIGHTS,
+        target_term: str = "contacts",
     ) -> ContactInGraspResult:
         """Move the object from ``object_pose`` so ``targets`` reach ``contacts`` (both (4, 3),
-        palm_link; contacts default to the fingertips at ``q``)."""
+        palm_link; contacts default to the fingertips at ``q``). ``target_term="workspace"`` uses the
+        G3 term instead: targets outside their finger's workspace pulled onto it."""
         req = self._ext.ContactInGraspRequest()
         req.init_joints = np.asarray(q, dtype=float).ravel()
         req.object_pose = np.asarray(object_pose, dtype=float)
@@ -80,6 +82,7 @@ class ContactInGrasp:
         req.fingers = [int(f) for f in fingers]
         req.T = int(T)
         req.weights = [float(w) for w in weights]
+        req.target_term = target_term
         opts = solver_options_to_ext(self._ext, options)
         with _SOLVE_LOCK:
             r = self._planner.plan(req, opts)

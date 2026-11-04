@@ -1,7 +1,8 @@
 // pybind11 module in_grasp._finger_gait (MIGRATION.md M8): Bala's finger-gaiting pieces, which are
 // independent of the in-grasp method variants: his FCL collision layer (fcl_ccheck::handEnv, G1) and his
-// 2018 finger relocation (FingerRelocator, G2) and his gait-time contact-target in-grasp step
-// (ContactInGraspPlanner, G3).
+// 2018 finger relocation (FingerRelocator, G2), his gait-time contact-target in-grasp step
+// (ContactInGraspPlanner, G3) and the kinematic relocation his recorded gait runs used
+// (KinematicRelocator, G4).
 #include <pybind11/eigen.h>
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
@@ -16,6 +17,7 @@
 
 #include "contact_in_grasp.hpp"
 #include "finger_relocation.hpp"
+#include "kinematic_relocation.hpp"
 #include <pybind11/numpy.h>
 
 namespace py = pybind11;
@@ -122,6 +124,38 @@ PYBIND11_MODULE(_finger_gait, m)
           py::arg("request"), py::arg("options"))
       .def("fingertip", &FingerRelocator::fingertip, py::arg("q"), py::arg("finger"));
 
+  using in_grasp::KinematicRelocationRequest;
+  using in_grasp::KinematicRelocationResult;
+  using in_grasp::KinematicRelocator;
+
+  py::class_<KinematicRelocationRequest>(m, "KinematicRelocationRequest", py::module_local())
+      .def(py::init<>())
+      .def_readwrite("init_joints", &KinematicRelocationRequest::init_joints)
+      .def_readwrite("finger", &KinematicRelocationRequest::finger)
+      .def_readwrite("target", &KinematicRelocationRequest::target);
+
+  py::class_<KinematicRelocationResult>(m, "KinematicRelocationResult", py::module_local())
+      .def_readonly("joints", &KinematicRelocationResult::joints)
+      .def_readonly("final_tip", &KinematicRelocationResult::final_tip)
+      .def_readonly("stability", &KinematicRelocationResult::stability)
+      .def_readonly("solve_time", &KinematicRelocationResult::solve_time)
+      .def_readonly("initial_cost", &KinematicRelocationResult::initial_cost)
+      .def_readonly("final_cost", &KinematicRelocationResult::final_cost)
+      .def_readonly("max_constraint_violation", &KinematicRelocationResult::max_constraint_violation)
+      .def_readonly("feasible", &KinematicRelocationResult::feasible)
+      .def_readonly("solver_status", &KinematicRelocationResult::solver_status)
+      .def_readonly("solver", &KinematicRelocationResult::solver);
+
+  py::class_<KinematicRelocator>(m, "KinematicRelocator", py::module_local())
+      .def(py::init<const std::string &>(), py::arg("urdf_path"))
+      .def(
+          "plan",
+          [](KinematicRelocator &self, const KinematicRelocationRequest &req, const SolverOptions &opts) {
+            py::gil_scoped_release nogil;
+            return self.plan(req, opts);
+          },
+          py::arg("request"), py::arg("options"));
+
   using in_grasp::ContactInGraspPlanner;
   using in_grasp::ContactInGraspRequest;
   using in_grasp::ContactInGraspResult;
@@ -152,6 +186,7 @@ PYBIND11_MODULE(_finger_gait, m)
       .def_readwrite("object_pose", &ContactInGraspRequest::object_pose)
       .def_readwrite("targets", &ContactInGraspRequest::targets)
       .def_readwrite("contacts", &ContactInGraspRequest::contacts)
+      .def_readwrite("target_term", &ContactInGraspRequest::target_term)
       .def_readwrite("fingers", &ContactInGraspRequest::fingers)
       .def_readwrite("T", &ContactInGraspRequest::T)
       .def_readwrite("weights", &ContactInGraspRequest::weights);

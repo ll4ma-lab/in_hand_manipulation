@@ -81,6 +81,7 @@ struct ContactProblem
   std::array<Eigen::Vector3d, 4> finger_dist{};         // finger tip in the thumb frame at u0
   std::array<Eigen::Vector3d, 4> orient_rig{};          // rpy(thumb) - rpy(finger) at u0
   double wp = 0, wr = 0, wo = 0;
+  bool workspace_term = false;
   std::vector<double> lb, ub;
 
   Eigen::Matrix4d fk(const Eigen::VectorXd &q, int f, Eigen::Vector3d *rpy = nullptr) const
@@ -152,7 +153,7 @@ struct ContactProblem
   {
     Eigen::Vector3d a, b;
     Eigen::Matrix4d inv_thumb = fk(q, kThumb, &a).inverse();
-    double l = wp * contact_distance(q);
+    double l = wp * (workspace_term ? workspace_distance(q) : contact_distance(q));
     for (int i : fingers)
     {
       if (i == kThumb)
@@ -309,11 +310,14 @@ ContactInGraspResult ContactInGraspPlanner::plan(const ContactInGraspRequest &re
   }
   else if (opts.solver != "ipopt")
     throw std::invalid_argument("solver must be 'snopt' or 'ipopt'");
+  if (req.target_term != "contacts" && req.target_term != "workspace")
+    throw std::invalid_argument("target_term must be 'contacts' or 'workspace'");
 
   // update_grasp(): object in the thumb-tip frame and the rigidity references at the start.
   ContactProblem p;
   p.kdl = &impl_->kdl;
   p.workspaces = &impl_->workspaces;
+  p.workspace_term = req.target_term == "workspace";
   p.T = req.T;
   p.u0.assign(req.init_joints.data(), req.init_joints.data() + kDof);
   p.fingers = req.fingers;

@@ -76,6 +76,7 @@ class GaitPlanner:
         in_grasp_T: int = 10,
         octree_resolution: float = 0.002,
         reject_failed_relocations: bool = False,
+        target_term: str = "contacts",
     ):
         """``reject_failed_relocations`` keeps a finger where it is when its relocation ends
         infeasible or farther from its target than it started (his loop applied every result)."""
@@ -90,6 +91,7 @@ class GaitPlanner:
         self.relocation_T = relocation_T
         self.in_grasp_T = in_grasp_T
         self.reject_failed_relocations = reject_failed_relocations
+        self.target_term = target_term
 
     def contacts(self, q: np.ndarray, object_pose: np.ndarray) -> np.ndarray:
         """His get_hand_contacts: the mesh vertex nearest each fingertip, in palm_link."""
@@ -152,7 +154,8 @@ class GaitPlanner:
             if (errors < threshold).all():
                 plan.converged = True
                 break
-            ig = self.in_grasp.plan(q, pose, targets, contacts, fingers=fingers, T=self.in_grasp_T, options=options)
+            ig = self.in_grasp.plan(q, pose, targets, contacts, fingers=fingers, T=self.in_grasp_T, options=options,
+                                    target_term=self.target_term)  # fmt: skip
             new_pose = ig.final_object_pose
             object_poses = self.hand.object_trajectory(ig.joint_traj, pose)
             plan.segments.append(
