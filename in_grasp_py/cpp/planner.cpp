@@ -286,6 +286,8 @@ Result Planner::plan(const Request &req, const SolverOptions &opts) const
   if (shift)
   {
     // Slightly less than c_tol, so the solver's own violation tolerance (1e-6) stays inside it.
+    // Under SNOPT this also tightens "Major feasibility tolerance" from his 1e-4 to 1e-6, because
+    // ppnf takes it from the problem's c_tol (MIGRATION.md M9 F2).
     solve_prob = pagmo::problem{shifted_inequalities{pagmo::con_optimization{opt_problem}, 0.99 * kConstraintTol}};
     solve_prob.set_c_tol(vector<double>(opt_problem.m_nic + opt_problem.m_nec, 1e-6));
   }
@@ -294,13 +296,25 @@ Result Planner::plan(const Request &req, const SolverOptions &opts) const
   {
 #ifdef IN_GRASP_WITH_SNOPT
     ppnf::snopt7 sn_v(false, opts.snopt_library, opts.snopt_minor_version);
-    // The server set the iteration limit with set_numeric_option on Bala's plugin fork;
-    // upstream ppnf passes integer options through snSetInt.
-    sn_v.set_integer_option("Major iterations limit", opts.max_iterations);
-    sn_v.set_numeric_option("Major optimality tolerance", 1e-4);
-    sn_v.set_integer_option("Verify level", -1);
-    if (opts.time_limit > 0.0)
-      sn_v.set_numeric_option("Time limit", opts.time_limit);
+    if (std::string(IN_GRASP_VARIANT) == "rr_const")
+    {
+      // His rr_const server's options (38d1723, 2019-11).
+      sn_v.set_integer_option("Scale option", 0);
+      sn_v.set_integer_option("Verify level", -1);
+      sn_v.set_numeric_option("Time limit", opts.time_limit > 0.0 ? opts.time_limit : 5.0);
+      sn_v.set_numeric_option("Function precision", 1e-10);
+    }
+    else
+    {
+      // His benchmark server's options (d402741, 2019-07: rr_cost, ik_rigid, point_contact). It set
+      // the iteration limit with set_numeric_option on his plugin fork; upstream ppnf passes
+      // integer options through snSetInt.
+      sn_v.set_integer_option("Major iterations limit", opts.max_iterations);
+      sn_v.set_numeric_option("Major optimality tolerance", 1e-4);
+      sn_v.set_integer_option("Verify level", -1);
+      if (opts.time_limit > 0.0)
+        sn_v.set_numeric_option("Time limit", opts.time_limit);
+    }
     for (const auto &[name, value] : opts.integer_options)
       sn_v.set_integer_option(name, value);
     for (const auto &[name, value] : opts.numeric_options)

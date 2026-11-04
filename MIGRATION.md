@@ -26,7 +26,7 @@ is to run it from Python 3 and drive interactive [viser](https://viser.studio) d
 | M6 Polish | **done** | 1–2 d | Quickstart README, `in-grasp-demo` / `in-grasp-bench`, known limitations, tag `in-grasp-py-v0.1` |
 | M7 Object placement in the viewers | **done** | ~1 d | Per-grasp fit of each YCB mesh in Bala's object frame: contacts on the surface (≤ 0.25 mm), no hand penetration |
 | M8 Finger gaiting | **superseded by M9** (audit 2026-11-04) | ~2–3 wk | G1/G2 (his 2018 relocation + collision) kept; G3/G4 removed: they changed his methods and were validated against misread data |
-| M9 Faithful gait port | in progress (F0, F1 done) | ~2–3 wk | Port his 2017 gait code as is: Python 3 copies of his Python (on pyOpt + his SNOPT build), his C++ servers compiled unmodified; establish which produced his recorded runs |
+| M9 Faithful gait port | in progress (F0–F2 done) | ~2–3 wk | Port his 2017 gait code as is: Python 3 copies of his Python (on pyOpt + his SNOPT build), his C++ servers compiled unmodified; establish which produced his recorded runs |
 
 Rough total: 2.5–4 weeks for one developer.
 
@@ -549,6 +549,17 @@ Goal (user, 2026-11-04): bring his code over **as is**: run it on Python 3 and p
 - [x] The gait viewer plays his recorded runs only, until F7.
 - [x] Kept as his 2018 component: `relocation.FingerRelocation` (`finger_relocation@15c9c78`) and the FCL collision layer (G1/G2), no longer wired into any gait loop.
 
+**F2 In-grasp planner fidelity fixes: done (2026-11-04).**
+- [x] **Per-variant SNOPT options** (`cpp/planner.cpp`):
+  - `rr_const` gets his rr_const server's options (38d1723): `Scale option 0`, `Verify level -1`, `Time limit 5` (unless `time_limit` is set), `Function precision 1e-10`, and no iteration limit or optimality tolerance.
+  - `rr_cost`, `ik_rigid` and `point_contact` keep his benchmark server's options (d402741).
+- [x] **SNOPT is the default** wherever its library is found: `SolverOptions`, `in-grasp-bench --solver`, and the demo's Solver dropdown. The C++ `SolverOptions` default stays `ipopt`, for builds without SNOPT. Tests that check IPOPT now say so.
+- [x] **Documented:** the shift tightens SNOPT's feasibility tolerance to 1e-6, and the population seed is 0 where his server's was random.
+- **Benchmark unchanged:** all five methods match `results/bench_snopt_2026-11-03.csv` goal for goal, P_err identical (100/100 each).
+- **rr_const still needs the shift under SNOPT, even with his rr_const options.** Unshifted, SNOPT reports INFO 1 at the start point in 0.002 s: 1 % of the 100 goals within 1 cm, median 42.9 mm. With the shift: 100 %, 0.5 mm, 0.03 s.
+  - Identical on our side: his rr_const problem source (unchanged since his server commit), his server's options, `c_tol` 1e-4, and the SNOPT build.
+  - Left to check: his 2017 ppnf fork and `snopt-interface`, against upstream ppnf and our shim (F5). The shift stays rr_const's SNOPT default until then.
+
 ### Future work
 Tracked here; not scheduled.
 - **F1 ROS Noetic node** wrapping the `in_grasp` core library, keeping `InGraspManipulation.srv`. Then **F2 Humble**. See [docs/ROS_MIGRATION_TODO.md](docs/ROS_MIGRATION_TODO.md).
@@ -708,6 +719,7 @@ Everything else (≈200 Python 2 files) stays untouched as legacy.
 | 2026-11-04 | His Python servers run on pyOpt itself (madebr fork audited against 1.2.0, built against the same SNOPT 7.5-1.4 source), not on a reimplementation | His recorded `SNOPT_summary.out` shows pyOpt's `SNOPTC` on 7.5-1.4: this is his exact path |
 | 2026-11-04 | Recorded targets are de-aliased in the loader; provenance of his recorded runs is decided by reproducing single steps with each candidate server | His loop stored one shared target list; the committed Python servers can't answer his committed client |
 | 2026-11-04 | His missing dependencies are read from the user's clones in `~/pkgs/bala_deps/` (ll4ma-lab GitHub / robot-learning Bitbucket), vendored only as needed, with provenance | `ll4ma_opt_wrapper` is gone; `optimization_pkg` = `ll4ma_opt_utils` history, `pcl_mesh_tools` = `ll4ma_collision_wrapper` history |
+| 2026-11-04 | SNOPT options per variant as in his servers (rr_const: his 2019-11 rr_const server; others: his 2019-07 benchmark server); SNOPT is the default solver where its library is found | Audit: every variant had his benchmark options, and IPOPT was the default, contrary to "SNOPT stays primary" |
 | 2026-11-02 | viser in-process (no middleware) | Purely kinematic, single process, simplest |
 | 2026-11-02 | Vendor ROS-stripped minimal copies of `ll4ma_kdl` / `ll4ma_opt_utils` pieces, recording upstream commits | Their catkin packaging can't be used without ROS; only ~5 files needed |
 | 2026-11-02 | Method `.cpp` files compiled unmodified from their original location | Single source of truth; fidelity |
@@ -753,3 +765,4 @@ Everything else (≈200 Python 2 files) stays untouched as legacy.
 - 2026-11-03: M8 G4/G5: in-grasp target term pulls targets to the contacts and two-stage relocation (user's choices); still not converging; found that his recorded runs used a kinematic relocation without collision (`relocate_finger_kinematic_server.py`). Gait viewer `in-grasp-demo --gait`; recorded contacts are as last read; `gait_bench.py`.
 - 2026-11-04: M8 G4: his kinematic relocation ported (`KinematicRelocation`); under SNOPT 7.5 it doesn't move fingers from his recorded starts (his stability constraint is violated with a zero gradient there); fingertip-IK proxy converges 4/20 vs his 12/20; in-grasp `target_term` selectable.
 - 2026-11-04: Port fidelity audit; M8 superseded by M9 (faithful gait port). F0: recorded targets de-aliased (his loop stored the final targets in every entry), `load_gait_input` for his input files; his SNOPT was 7.5-1.4 like ours; his recorded runs most likely came from his C++ servers.
+- 2026-11-04: M9 F1: the M8 changes to his gait methods removed (contact_in_grasp, kinematic_relocation rewrite, gait.py, gait_bench.py). F2: per-variant SNOPT options as in his servers, SNOPT default; benchmark unchanged bit for bit; rr_const still needs the shift under SNOPT with his options.

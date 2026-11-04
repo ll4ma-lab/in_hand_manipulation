@@ -177,7 +177,8 @@ def run_live(
             ]
         with server.gui.add_folder("Solver", expand_by_default=False):
             has_snopt = planners[variant].has_snopt
-            gui_solver = server.gui.add_dropdown("Solver", ["ipopt", "snopt"] if has_snopt else ["ipopt"])
+            # SNOPT (his solver) first when the build supports it and its library is found
+            gui_solver = server.gui.add_dropdown("Solver", ["snopt", "ipopt"] if has_snopt and snopt_library() else ["ipopt"])
             gui_snopt_lib = server.gui.add_text(
                 "SNOPT library", snopt_library() or "", visible=has_snopt, hint="libsnopt7_c_ppnf.so"
             )
@@ -322,7 +323,7 @@ def run_live(
     @gui_variant.on_update
     def _(_) -> None:
         snopt = get_planner(gui_variant.value).has_snopt
-        gui_solver.options = ["ipopt", "snopt"] if snopt else ["ipopt"]
+        gui_solver.options = ["snopt", "ipopt"] if snopt and snopt_library() else ["ipopt"]
         gui_snopt_lib.visible = snopt
         if gui_variant.value in VARIANT_PRESETS:
             gui_preset.value = VARIANT_PRESETS[gui_variant.value]

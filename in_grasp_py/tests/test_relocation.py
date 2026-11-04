@@ -71,5 +71,5 @@ def test_request_validation(run, relocation):
 
 def test_ipopt_runs(run, relocation):
     """IPOPT is available but struggles with his non-smooth constraints; it must still return."""
-    res = relocation.plan(run.start.joints, 0, run.start.targets[0], T=T, options=SolverOptions(time_limit=2.0))
+    res = relocation.plan(run.start.joints, 0, run.start.targets[0], T=T, options=SolverOptions(solver="ipopt", time_limit=2.0))
     assert res.solver == "ipopt" and res.joint_traj.shape == (T + 1, 16)

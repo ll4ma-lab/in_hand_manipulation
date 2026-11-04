@@ -164,7 +164,7 @@ def test_finger_index_fix_matters_when_ids_skip(planner, request0):
 @pytest.mark.parametrize("row", SOLVE_ROWS)
 def test_ipopt_solves_benchmark_goal(planner, goals, row):
     req = Request.from_goal(goals[row], weights=PRESETS["rr"])
-    first, res = plan_two_stage(planner, req)
+    first, res = plan_two_stage(planner, req, SolverOptions(solver="ipopt"))
     assert res.solver == "ipopt" and res.variant == "rr_const"
     assert first.solver_status == 0 and res.solver_status == 0  # Solve_Succeeded
     assert res.feasible and res.max_constraint_violation <= 1e-4
@@ -177,7 +177,7 @@ def test_ipopt_solves_benchmark_goal(planner, goals, row):
 def test_rr_cost_solves_goal0(planners, request0):
     """rr_cost often ends with IPOPT status -3/-1 on the benchmark (MIGRATION.md M3), but the plan
     it returns is feasible and close to the goal; check that rather than the status."""
-    _, res = plan_two_stage(planners["rr_cost"], request0)
+    _, res = plan_two_stage(planners["rr_cost"], request0, SolverOptions(solver="ipopt"))
     assert res.feasible
     p0, _ = pose_error(res.obj_traj[0], request0.desired_object_pose)
     pf, _ = pose_error(res.final_object_pose, request0.desired_object_pose)

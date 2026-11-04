@@ -172,17 +172,20 @@ class Request:
 
 @dataclass
 class SolverOptions:
-    solver: str = "ipopt"  # "ipopt" | "snopt"
+    # "snopt" | "ipopt"; SNOPT (his solver) when its library is found, else IPOPT
+    solver: str = field(default_factory=lambda: "snopt" if snopt_library() else "ipopt")
     # SNOPT C library for pagmo_plugins_nonfree; defaults to $IN_GRASP_SNOPT_LIB, else the
     # libsnopt7_c_ppnf.so that scripts/build_snopt.sh installs
     snopt_library: str | None = field(default_factory=snopt_library)
     snopt_minor_version: int = 5  # SNOPT 7.x; 2..6 share one C API (7.5-1.4 is in hand)
     time_limit: float = 0.0  # seconds, <= 0 means none
     max_iterations: int = 500  # SNOPT major iterations / IPOPT max_iter
-    seed: int = 0  # population seed; matters only with initialize_opt=False
+    seed: int = 0  # population seed (his server's was random); matters only with initialize_opt=False
     verbosity: int = 0
     # solve g(x) <= c_tol instead of g(x) <= 0 for the methods' squared-error inequalities; None =
-    # always with IPOPT, with SNOPT only for rr_const (which stalls without it; MIGRATION.md M5)
+    # always with IPOPT, with SNOPT only for rr_const (which stalls without it, even with his
+    # rr_const options; MIGRATION.md M5, M9 F2). Under SNOPT this also tightens "Major feasibility
+    # tolerance" from his 1e-4 to 1e-6 (ppnf takes it from the problem's c_tol).
     shift_inequalities: bool | None = None
     # extra options for the chosen solver (SNOPT or IPOPT names), applied after the defaults
     integer_options: dict[str, int] = field(default_factory=dict)

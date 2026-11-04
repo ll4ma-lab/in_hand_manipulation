@@ -23,7 +23,7 @@ import numpy as np
 
 from .data import load_goal_poses
 from .metrics import matrix_pose_err, pose_err
-from .paths import IN_GRASP_PKG
+from .paths import IN_GRASP_PKG, snopt_library
 from .planner import PRESETS, Planner, Request, SolverOptions, plan_two_stage
 
 REFERENCE = IN_GRASP_PKG / "scripts" / "in_grasp_bih"
@@ -173,7 +173,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m in_grasp.bench", description=__doc__.split("\n\n")[0])
     parser.add_argument("--methods", nargs="+", choices=list(METHODS), default=list(METHODS))
     parser.add_argument("--variant", help="override the method's variant (e.g. rr_const)")
-    parser.add_argument("--solver", choices=["ipopt", "snopt"], default="ipopt")
+    parser.add_argument("--solver", choices=["ipopt", "snopt"], default="snopt" if snopt_library() else "ipopt")
     parser.add_argument("--snopt-library", help="default: $IN_GRASP_SNOPT_LIB or ~/.local/opt/snopt7")
     parser.add_argument("--time-limit", type=float, default=0.0, help="seconds per solve; 0 = none")
     parser.add_argument("--rows", type=int, nargs="+", help="goal rows (default: all 100)")

@@ -20,7 +20,7 @@ Tests (`PYTEST_DISABLE_PLUGIN_AUTOLOAD=1` sidesteps a broken `dash` pytest plugi
 cd in_grasp_py && conda run -n ihm env PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 pytest -q
 ```
 
-This runs with IPOPT. To use SNOPT, the solver Bala used, see [SNOPT](#snopt).
+This runs with SNOPT, the solver Bala used, when it is installed ([SNOPT](#snopt)), and with IPOPT otherwise.
 
 Use the `ihm` env, not `gepetto_py10`: that env sets `PYTHONNOUSERSITE=1`, which hides the `~/.local` copy of yourdfpy it relies on.
 
@@ -32,7 +32,7 @@ conda run -n ihm in-grasp-demo            # same as: python -m in_grasp.viz
 
 - Drag the gizmo to move the desired object pose (in the palm frame). The planner runs when you let go, and the hand and object animate along the plan. Tick **Live** to also replan during the drag.
 - **Goal** picks one of the 100 benchmark goals (grasp, contact fingers, initial and desired pose). **Reset goal pose** puts the gizmo back on the benchmark goal.
-- **Planner** sets the method variant, the weight preset, which fingers are planned (the thumb always is), T and warm start. **Weights** and **Solver** (IPOPT, or SNOPT when built with it; time limit) are collapsed below the status line.
+- **Planner** sets the method variant, the weight preset, which fingers are planned (the thumb always is), T and warm start. **Weights** and **Solver** (SNOPT when built with it and its library is found, else IPOPT; time limit) are collapsed below the status line.
 - **Result** shows the object's error to the goal before → after, the constraint violation, the solve time and the solver status.
 - Replans take 0.04–0.15 s with IPOPT and about 0.01 s with SNOPT. When the goal and T are unchanged, the previous plan seeds the next solve; otherwise the benchmark's two-stage solve runs.
 
@@ -60,7 +60,7 @@ planner.plan(req, SolverOptions(solver="snopt"))             # one solve, with S
 
 - Poses are 4×4 transforms in `palm_link`. Joints are ordered index, middle, ring, thumb × joints 0..3.
 - `Request` mirrors the original ROS service. `weights` is `[wo, wr, wd, wi, vel_limit]` (presets `rr`, `rpo`, `rp`, `pc`, `ik`), and `fingers` must include the thumb (3), the only supported rigid finger. Seed with `final_joints` (linear interpolation) or `initial_jtraj` (a previous `(T+1, 16)` plan). Bad requests raise `ValueError`.
-- `SolverOptions` selects `ipopt` (default) or `snopt`, a `time_limit`, and extra solver options (`integer_options` / `numeric_options`). `shift_inequalities` (MIGRATION.md M2, M5) defaults to what each solver and variant needs.
+- `SolverOptions` selects `snopt` (the default when its library is found) or `ipopt`, a `time_limit`, and extra solver options (`integer_options` / `numeric_options`). `shift_inequalities` (MIGRATION.md M2, M5) defaults to what each solver and variant needs.
 - Solves are serialized process-wide (one lock) and release the GIL, so a GUI thread keeps running while a plan is computed.
 - With IPOPT, `rr_cost` often ends with a non-success `solver_status` while still returning a feasible, accurate plan. Judge it by `feasible` and the pose error.
 
@@ -70,7 +70,7 @@ planner.plan(req, SolverOptions(solver="snopt"))             # one solve, with S
 
 ```bash
 conda run -n ihm in-grasp-bench --solver snopt --out snopt.csv    # all 5 methods (~2.5 min)
-conda run -n ihm in-grasp-bench --out ipopt.csv                   # IPOPT (~15 min)
+conda run -n ihm in-grasp-bench --solver ipopt --out ipopt.csv    # IPOPT (~15 min)
 conda run -n ihm in-grasp-bench --methods relaxed-rigidity --rows 0 1 2
 conda run -n ihm in-grasp-bench --compare snopt.csv               # markdown table vs in_grasp_bih
 ```

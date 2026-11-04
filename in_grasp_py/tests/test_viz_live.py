@@ -97,7 +97,7 @@ def test_initial_plan(app):
     assert goal_error(out) < 5e-3
     assert len(out.q) == 10 * SUBSTEPS + 1
     np.testing.assert_allclose(out.T_obj[::SUBSTEPS], out.result.obj_traj, atol=1e-9)
-    assert "Solve_Succeeded" in app.gui.result.content
+    assert out.result.status_text in app.gui.result.content  # SNOPT INFO 1 or IPOPT Solve_Succeeded
     assert GREEN in app.gui.status.content
     assert not app.gui.plan.disabled
 
