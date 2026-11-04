@@ -118,7 +118,7 @@ Object meshes come from YCB `google_16k`. The default location is this workspace
 conda run -n ihm in-grasp-demo --gait     # option: --run banana_0
 ```
 
-This plays Bala's recorded regrasp runs (ICRA 2018; `grasp_gaits/python/svd_r_*.p`, the 20 whose YCB meshes are available): each finger relocating in turn toward its target contact (green markers, fixed on the object), then an in-grasp move of the object, until every fingertip (orange) is within 1 cm of its target. The Result folder lists the per-iteration errors. With "Show: Planned", "Plan this run" plans the same regrasp with the ported loop (`in_grasp.gait`, needs the `_finger_gait` module and SNOPT) on a background thread and plays it; a plan takes minutes. The Plan folder chooses the relocation (his collision-free trajectory problem, or a single configuration as in his recorded runs) and the iteration cap.
+This plays Bala's recorded regrasp runs (ICRA 2018; `grasp_gaits/python/svd_r_*.p`, the 20 whose YCB meshes are available): each finger relocating in turn toward its target contact (green markers, fixed on the object), then an in-grasp move of the object, until every fingertip (orange) is within 1 cm of its target. The Result folder lists his per-iteration errors. Planning a regrasp with the faithful port of his gait loop is being rebuilt (MIGRATION.md M9).
 
 ## C++ core
 
@@ -148,13 +148,13 @@ With `IN_GRASP_SNOPT_LIB` set when CMake configures, ctest also runs the smoke t
 | `src/in_grasp/bench.py`, `metrics.py` | the benchmark runner and its error metrics (port of `error_api.py`) |
 | `src/in_grasp/kinematics.py` | `HandModel` FK in `palm_link`, pose conventions, the planner's object-follows-thumb rule |
 | `src/in_grasp/data.py`, `objects.py`, `assets.py`, `paths.py` | benchmark CSVs and trajectories, YCB meshes, the URDF with vendored meshes, file locations |
-| `src/in_grasp/gait.py`, `gait_bench.py`, `gait_data.py`, `collision.py`, `binvox.py`, `relocation.py`, `contact_in_grasp.py` | finger gaiting (M8, in progress): the gait loop and its validation runner, Bala's recorded gait runs, his FCL collision layer, 2018 and kinematic finger relocation and gait-time in-grasp step (`_finger_gait`), object voxelisation |
+| `src/in_grasp/gait_data.py`, `collision.py`, `binvox.py`, `relocation.py` | finger gaiting: Bala's recorded gait runs (targets de-aliased) and input files; his 2018 FCL collision layer and finger relocation (`_finger_gait`), object voxelisation. The faithful port of his 2017 gait loop is in progress (MIGRATION.md M9) |
 | `src/in_grasp/fit_objects.py`, `sdf.py`, `object_placements.json` | per-grasp fit of each YCB mesh's pose in Bala's object frame, signed-distance grids, the fitted poses |
 | `src/in_grasp/_<variant>` | extension modules (built from `cpp/`) |
 | `cpp/` | planner shell, bindings, smoke test, vendored ll4ma pieces, SNOPT shim |
 | `scripts/` | `install_ppnf.sh` (SNOPT plugin), `build_snopt.sh` (SNOPT, outside the repo) |
 | `results/` | benchmark results |
-| `tests/` | pytest suite (125 tests; SNOPT and gait ones skip without them) |
+| `tests/` | pytest suite (133 tests; SNOPT and gait ones skip without them) |
 
 ## Known issues
 

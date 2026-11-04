@@ -1,17 +1,16 @@
-"""Finger-gaiting viewer (MIGRATION.md M8, G5).
+"""Finger-gaiting viewer (MIGRATION.md M8 G5, M9).
 
-Plays one of Bala's recorded regrasp runs (``grasp_gaits/python/svd_r_*.p``), or plans the same
-regrasp with the ported gait loop (``in_grasp.gait``) on a worker thread and plays that: each
-finger relocating in turn, then the in-grasp move of the object, until every contact is within
-1 cm of its target. The scene's world frame is ``palm_link``; the target contacts (fixed on the
-object) are green markers, the fingertips orange ones.
+Plays one of Bala's recorded regrasp runs (``grasp_gaits/python/svd_r_*.p``): each finger
+relocating in turn, then the in-grasp move of the object, until every contact is within 1 cm of
+its target. The scene's world frame is ``palm_link``; the target contacts (fixed on the object)
+are green markers, the fingertips orange ones. Planning the same regrasp with the faithful port of
+his gait loop returns with M9 (F7).
 """
 
 from __future__ import annotations
 
 import threading
 import time
-import traceback
 from dataclasses import dataclass
 from functools import lru_cache
 from types import SimpleNamespace
@@ -23,14 +22,10 @@ from scipy.spatial.transform import Rotation, Slerp
 
 from ..gait_data import GaitRun, available_gait_runs, load_gait_run
 from ..paths import ycb_root
-from .common import AMBER, GREEN, RED, HandScene, Player
+from .common import GREEN, HandScene, Player
 
 FINGER_NAMES = ("index", "middle", "ring", "thumb")
 TARGET_COLOR = (40, 180, 90)
-RECORDED, PLANNED = "Bala's recorded run", "Planned (ported loop)"
-# Relocation in the planned gait: his trajectory problem seeded by a single-configuration solve
-# (the loop's default), or the single configuration alone (fast, like his recorded runs).
-RELOCATION_T = {"Trajectory (T=10)": 10, "Single configuration (T=1)": 1}
 FRAMES_PER_SEGMENT = 20
 
 
@@ -75,9 +70,9 @@ def _frames(segments: list[_Segment], frames_per_segment: int = FRAMES_PER_SEGME
     return GaitFrames(np.array(joints), np.array(poses), np.array(targets), captions)
 
 
-def _relocate_caption(it: int, finger: int | None, note: str = "") -> str:
+def _relocate_caption(it: int, finger: int | None) -> str:
     name = f"relocate {FINGER_NAMES[finger]}" if finger is not None else "relocation (no finger moved)"
-    return f"Iteration {it}: {name}{note}"
+    return f"Iteration {it}: {name}"
 
 
 def recorded_frames(run: GaitRun) -> GaitFrames:
@@ -90,22 +85,6 @@ def recorded_frames(run: GaitRun) -> GaitFrames:
                                  np.stack([prev.targets, s.targets]), caption))  # fmt: skip
         it += step.kind == "in_grasp"
         prev = s
-    return _frames(segments)
-
-
-def plan_frames(plan) -> GaitFrames:
-    """A ``gait.GaitPlan``; targets ride with the object during in-grasp moves."""
-    segments, it = [], 1
-    for seg in plan.segments:
-        motion = seg.object_poses @ np.linalg.inv(seg.object_poses[0])
-        targets = np.einsum("nij,kj->nki", motion[:, :3, :3], seg.targets) + motion[:, None, :3, 3]
-        note = "" if seg.feasible else f" (infeasible: {seg.status})"
-        if seg.kind == "in_grasp":
-            caption = f"Iteration {it}: in-grasp move{note}"
-        else:
-            caption = _relocate_caption(it, seg.finger, note)
-        segments.append(_Segment(seg.joint_traj, seg.object_poses, targets, caption))
-        it += seg.kind == "in_grasp"
     return _frames(segments)
 
 
@@ -149,7 +128,7 @@ def run_gait(host: str = "0.0.0.0", port: int = 8090, run: str | None = None, bl
     scene.goal_frame.visible = False
     hand = scene.hand
 
-    state: dict = {"run": None, "frames": None, "caption": None, "plans": {}, "planners": {}, "planning": None}
+    state: dict = {"run": None, "frames": None, "caption": None}
     lock = threading.Lock()
     target_markers = [
         server.scene.add_icosphere(f"/targets/{f}", radius=0.005, color=TARGET_COLOR) for f in range(4)
@@ -171,14 +150,9 @@ def run_gait(host: str = "0.0.0.0", port: int = 8090, run: str | None = None, bl
     # ---------------- GUI ----------------
     with server.gui.add_folder("Gait"):
         gui_run = server.gui.add_dropdown("Run", list(runs), initial_value=run if run in runs else next(iter(runs)))
-        gui_source = server.gui.add_dropdown("Show", [RECORDED, PLANNED], initial_value=RECORDED)
         gui_caption = server.gui.add_markdown("")
         player = Player(server, show_frame, lambda: 1.0 / float(gui_fps.value), label="Frame")
         gui_fps = server.gui.add_slider("Playback FPS", min=5, max=60, step=1, initial_value=30)
-    with server.gui.add_folder("Plan"):
-        gui_reloc = server.gui.add_dropdown("Relocation", list(RELOCATION_T), initial_value=next(iter(RELOCATION_T)))
-        gui_iters = server.gui.add_slider("Max iterations", min=1, max=10, step=1, initial_value=10)
-        gui_plan = server.gui.add_button("Plan this run")
     with server.gui.add_folder("Result"):
         gui_info = server.gui.add_markdown("")
     with server.gui.add_folder("Display"):
@@ -198,9 +172,6 @@ def run_gait(host: str = "0.0.0.0", port: int = 8090, run: str | None = None, bl
             m.visible = show_targets.value
 
     # ---------------- scene updates ----------------
-    def plan_key(label: str) -> tuple[str, int, int]:
-        return label, RELOCATION_T[gui_reloc.value], int(gui_iters.value)
-
     def load_frames(frames: GaitFrames, info: str) -> None:
         player.stop()
         with lock:
@@ -222,97 +193,14 @@ def run_gait(host: str = "0.0.0.0", port: int = 8090, run: str | None = None, bl
             f"iteration(s), {gait_run.total_time:.0f} s, final errors "
             f"{', '.join(f'{e * 1e3:.1f}' for e in gait_run.final_errors)} mm"
         )
-        if gui_source.value == RECORDED:
-            load_frames(recorded_frames(gait_run), f"**{label}**, finger order {gait_run.finger_order}  \n{bala}\n\n"
-                        + error_table(recorded_errors(gait_run)))  # fmt: skip
-            scene.set_status(f"Showing Bala's recorded {label}", GREEN)
-            return
-        plan = state["plans"].get(plan_key(label))
-        if plan is None:
-            s = gait_run.start
-            frames = GaitFrames(s.joints[None], s.object_pose[None], s.targets[None], ["Start"])
-            load_frames(frames, f"**{label}**: not planned with these settings yet.  \n{bala}")
-            if state["planning"] != plan_key(label):
-                scene.set_status("Press 'Plan this run' to plan it with the ported loop", AMBER)
-            return
-        verdict = "converged" if plan.converged else "not converged"
-        load_frames(plan_frames(plan), f"**{label}**, planned: **{verdict}** after {plan.iterations} in-grasp "
-                    f"move(s), {plan.total_time:.0f} s solving  \n{bala}\n\n" + error_table(plan.errors))  # fmt: skip
-        scene.set_status(f"Showing the planned {label} ({verdict})", GREEN if plan.converged else AMBER)
-
-    def planner_for(gait_run: GaitRun):
-        from ..gait import GaitPlanner
-
-        if gait_run.ycb_id not in state["planners"]:
-            state["planners"][gait_run.ycb_id] = GaitPlanner(gait_mesh_path(gait_run))
-        return state["planners"][gait_run.ycb_id]
-
-    def plan_worker(key: tuple[str, int, int]) -> None:
-        label, T, iters = key
-        t0 = time.perf_counter()
-        try:
-            scene.set_status(f"Planning {label}: setting up the object …", AMBER)
-            gait_run = load_gait_run(*runs[label])
-            gp = planner_for(gait_run)
-            gp.relocation_T = T
-
-            def progress(plan, seg) -> None:
-                what = "in-grasp move" if seg.kind == "in_grasp" else f"relocated {FINGER_NAMES[seg.finger]}"
-                scene.set_status(f"Planning {label}: iteration {plan.iterations + (seg.kind != 'in_grasp')}, "
-                                 f"{what} ({time.perf_counter() - t0:.0f} s)", AMBER)  # fmt: skip
-
-            s = gait_run.start
-            plan = gp.plan(s.joints, s.object_pose, s.targets, finger_order=gait_run.finger_order,
-                           max_iterations=iters, progress=progress)  # fmt: skip
-            state["plans"][key] = plan
-            state["planning"] = None
-            if gui_run.value == label:
-                if gui_source.value == PLANNED:
-                    show_selection()
-                else:
-                    gui_source.value = PLANNED  # runs show_selection()
-            else:
-                scene.set_status(f"Planned {label}; select it to watch", GREEN)
-        except Exception as e:  # noqa: BLE001 - report it in the GUI
-            traceback.print_exc()
-            state["planning"] = None
-            scene.set_status(f"Planning {label} failed: {e}", RED)
-        finally:
-            gui_plan.disabled = False
-
-    def start_plan() -> threading.Thread | None:
-        if state["planning"] is not None:
-            return None
-        key = plan_key(gui_run.value)
-        state["planning"] = key
-        gui_plan.disabled = True
-        t = threading.Thread(target=plan_worker, args=(key,), daemon=True)
-        state["plan_thread"] = t
-        t.start()
-        return t
+        load_frames(recorded_frames(gait_run), f"**{label}**, finger order {gait_run.finger_order}  \n{bala}\n\n"
+                    + error_table(recorded_errors(gait_run)))  # fmt: skip
+        scene.set_status(f"Showing Bala's recorded {label}", GREEN)
 
     # ---------------- callbacks ----------------
     @gui_run.on_update
     def _(_) -> None:
         show_selection()
-
-    @gui_source.on_update
-    def _(_) -> None:
-        show_selection()
-
-    @gui_reloc.on_update
-    def _(_) -> None:
-        if gui_source.value == PLANNED:
-            show_selection()
-
-    @gui_iters.on_update
-    def _(_) -> None:
-        if gui_source.value == PLANNED:
-            show_selection()
-
-    @gui_plan.on_click
-    def _(_) -> None:
-        start_plan()
 
     show_selection()
     if not block:
@@ -321,9 +209,8 @@ def run_gait(host: str = "0.0.0.0", port: int = 8090, run: str | None = None, bl
             scene=scene,
             state=state,
             player=player,
-            start_plan=start_plan,
-            gui=SimpleNamespace(run=gui_run, source=gui_source, reloc=gui_reloc, iters=gui_iters, plan=gui_plan,
-                                caption=gui_caption, info=gui_info, step=player.gui_step, status=scene.gui_status),
+            gui=SimpleNamespace(run=gui_run, caption=gui_caption, info=gui_info, step=player.gui_step,
+                                status=scene.gui_status),
         )  # fmt: skip
     print(f"in_grasp gait viewer on http://localhost:{server.get_port()}")
     while True:

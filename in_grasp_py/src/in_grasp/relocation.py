@@ -1,5 +1,4 @@
-"""Finger relocation: Bala's 2018 trajectory problem (MIGRATION.md M8, G2) and the kinematic
-relocation his recorded gait runs used (G4).
+"""Finger relocation: Bala's 2018 trajectory problem (MIGRATION.md M8, G2).
 
 ``in_grasp._finger_gait.FingerRelocator`` runs his hardware-tested formulation
 (``finger_relocation/src/problem/finger_gait.cpp@15c9c78``) through a port of his service: plan
@@ -12,12 +11,6 @@ centre at or inside the surface, his contact model). Collision uses his FCL laye
 
 SNOPT is the solver to use: his constraints accumulate absolute violations, which IPOPT doesn't
 handle well (it runs into its iteration or time limit).
-
-``in_grasp._finger_gait.KinematicRelocator`` is a port of ``grasp_gaits/python/
-relocate_finger_kinematic_server.py``, the service his gait loop called for the recorded runs: one
-configuration minimising the L1 distance from the fingertip to the target, with only his
-"stability" constraint (thumb tip y within 1 mm of the index/middle tips' mean y); no collision, no
-contact (formulation in ``cpp/kinematic_relocation.hpp``).
 """
 
 from __future__ import annotations
@@ -100,46 +93,3 @@ class FingerRelocation:
             solver=r.solver,
         )
 
-
-@dataclass(frozen=True)
-class KinematicRelocationResult(SolverOutcome):
-    joints: np.ndarray  # (16,) SNOPT's final point, whatever the outcome (as his server returned it)
-    final_tip: np.ndarray  # (3,) palm_link
-    stability: float  # his constraint's value (bound 0.001)
-    solve_time: float
-    initial_cost: float
-    final_cost: float  # L1 distance (m) from the tip to the target
-    max_constraint_violation: float
-    feasible: bool
-    solver_status: int
-    solver: str
-
-
-class KinematicRelocation:
-    def __init__(self):
-        self._ext = _gait_module()
-        self._relocator = self._ext.KinematicRelocator(str(PLANNER_URDF))
-
-    def plan(
-        self, q: np.ndarray, finger: int, target: np.ndarray, options: SolverOptions | None = None
-    ) -> KinematicRelocationResult:
-        """Move ``finger`` from joints ``q`` (16) so its tip reaches ``target`` (palm_link)."""
-        req = self._ext.KinematicRelocationRequest()
-        req.init_joints = np.asarray(q, dtype=float).ravel()
-        req.finger = int(finger)
-        req.target = np.asarray(target, dtype=float).reshape(3)
-        opts = solver_options_to_ext(self._ext, options)
-        with _SOLVE_LOCK:
-            r = self._relocator.plan(req, opts)
-        return KinematicRelocationResult(
-            joints=np.array(r.joints),
-            final_tip=np.array(r.final_tip),
-            stability=r.stability,
-            solve_time=r.solve_time,
-            initial_cost=r.initial_cost,
-            final_cost=r.final_cost,
-            max_constraint_violation=r.max_constraint_violation,
-            feasible=r.feasible,
-            solver_status=r.solver_status,
-            solver=r.solver,
-        )

@@ -26,7 +26,7 @@ is to run it from Python 3 and drive interactive [viser](https://viser.studio) d
 | M6 Polish | **done** | 1–2 d | Quickstart README, `in-grasp-demo` / `in-grasp-bench`, known limitations, tag `in-grasp-py-v0.1` |
 | M7 Object placement in the viewers | **done** | ~1 d | Per-grasp fit of each YCB mesh in Bala's object frame: contacts on the surface (≤ 0.25 mm), no hand penetration |
 | M8 Finger gaiting | **superseded by M9** (audit 2026-11-04) | ~2–3 wk | G1/G2 (his 2018 relocation + collision) kept; G3/G4 removed: they changed his methods and were validated against misread data |
-| M9 Faithful gait port | in progress (F0) | ~2–3 wk | Port his 2017 gait code as is: Python 3 copies of his Python (on pyOpt + his SNOPT build), his C++ servers compiled unmodified; establish which produced his recorded runs |
+| M9 Faithful gait port | in progress (F0, F1 done) | ~2–3 wk | Port his 2017 gait code as is: Python 3 copies of his Python (on pyOpt + his SNOPT build), his C++ servers compiled unmodified; establish which produced his recorded runs |
 
 Rough total: 2.5–4 weeks for one developer.
 
@@ -539,6 +539,15 @@ Goal (user, 2026-11-04): bring his code over **as is**: run it on Python 3 and p
 - [x] The de-aliased start targets equal those computed from the input files to ~1e-17 on 24 of the 25 runs, pringles included.
   - mustard_bottle_1 is the exception (38 mm): its input file has the summary flattened into three entries, so his loop as committed would fail on it, and the file can't have produced that run.
 - [x] This audit; the superseded decision-log rows are marked.
+
+**F1 Deviations removed: done (2026-11-04).**
+- [x] Deleted (git history keeps them; last state at 9fb9720):
+  - `cpp/contact_in_grasp.*` + `contact_in_grasp.py`: the in-grasp step with changed target terms and finite-difference gradients;
+  - `cpp/kinematic_relocation.*`: a C++ rewrite of his Python server;
+  - `gait.py`: the loop with two-stage 2018 relocation, the guard and no `rigid_transform`;
+  - `gait_bench.py` and their tests.
+- [x] The gait viewer plays his recorded runs only, until F7.
+- [x] Kept as his 2018 component: `relocation.FingerRelocation` (`finger_relocation@15c9c78`) and the FCL collision layer (G1/G2), no longer wired into any gait loop.
 
 ### Future work
 Tracked here; not scheduled.
