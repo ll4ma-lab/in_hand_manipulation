@@ -36,7 +36,7 @@ TARGET_COLOR = (40, 180, 90)
 FRAMES_PER_SEGMENT = 20
 RELOCATION_CHOICES = ("cpp", "python")
 IN_GRASP_CHOICES = ("cpp_gait_traj", "cpp_sd", "cpp_dpt", "python")
-HULL_CHOICES = ("poisson", "voxel_0.9", "surviving")  # in_grasp.gait2017.HULL_RECIPES
+HULL_CHOICES = ("poisson", "voxel_0.9", "surviving")  # in_grasp.gait2017.HULL_RECIPES (sd and dpt only)
 
 
 @dataclass
@@ -244,7 +244,7 @@ def run_gait(host: str = "0.0.0.0", port: int = 8090, run: str | None = None, bl
         obj, index = runs[label]
         seed = int(gui_seed.value)
         how = f"{gui_relocation.value} + {gui_in_grasp.value}" + (
-            f" ({gui_hulls.value} hulls)" if gui_in_grasp.value.startswith("cpp") else "") + (
+            f" ({gui_hulls.value} hulls)" if gui_in_grasp.value in ("cpp_sd", "cpp_dpt") else "") + (
             ", shell fixes" if gui_fixes.value else "") + (f", seed {seed}" if seed >= 0 else ", unseeded")  # fmt: skip
         kwargs = plan_options(gui_relocation.value, gui_in_grasp.value, gui_hulls.value, seed if seed >= 0 else None,
                               gui_fixes.value)  # fmt: skip

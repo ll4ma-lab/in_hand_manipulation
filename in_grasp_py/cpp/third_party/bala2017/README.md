@@ -56,5 +56,6 @@ Each change carries a `[port]` comment, and the patch shows his original lines.
   `src/in_grasp/bala/PROVENANCE.md`.
 - **Object cloud:** his `/home/bala/object_models/<obj>/google_16k/vertices.ply` is not available.
   YCB's `nontextured.ply` stands in for it (`in_grasp.gait2017`).
-- **Reachable-workspace hulls** of the in-grasp servers: `reachable_cvx_*.ply`, lost. They are
-  reconstructed from his 2017 workspace meshes (`in_grasp.gait2017.reachable_hulls`).
+- **Reachable-workspace hulls** `reachable_cvx_*.ply`, lost. All three in-grasp servers load them,
+  but only the sd and dpt servers' problem reads them; gait_traj's has that term commented out.
+  They are reconstructed from his 2017 workspace meshes (`in_grasp.gait2017.reachable_hulls`).

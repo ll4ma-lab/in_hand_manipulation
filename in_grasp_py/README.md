@@ -2,7 +2,9 @@
 
 A ROS-free Python 3 interface to Balakumar Sundaralingam's relaxed-rigidity in-grasp manipulation planner (`../in_grasp_manipulation`), with a live viser demo and a rerun of his benchmark. His C++ method sources are compiled unmodified; with SNOPT, the benchmark reproduces his published results.
 
-[../MIGRATION.md](../MIGRATION.md) has the roadmap (M0–M6, all done), the architecture, the findings and the decision log.
+It also runs his ICRA 2018 finger-gaiting code as it was (Python 2 → 3, no ROS): his gait loop with his 2017 C++ servers, see [Bala's gait loop](#balas-gait-loop).
+
+[../MIGRATION.md](../MIGRATION.md) has the roadmap, the architecture, the findings and the decision log.
 
 ## Quickstart
 
@@ -123,7 +125,29 @@ Object meshes come from YCB `google_16k`. The default location is this workspace
 conda run -n ihm in-grasp-demo --gait     # option: --run banana_0
 ```
 
-This plays Bala's recorded regrasp runs (ICRA 2018; `grasp_gaits/python/svd_r_*.p`, the 20 whose YCB meshes are available): each finger relocating in turn toward its target contact (green markers, fixed on the object), then an in-grasp move of the object, until every fingertip (orange) is within 1 cm of its target. The Result folder lists his per-iteration errors. Planning a regrasp with the faithful port of his gait loop is being rebuilt (MIGRATION.md M9).
+This plays Bala's recorded regrasp runs (ICRA 2018; `grasp_gaits/python/svd_r_*.p`, the 20 whose YCB meshes are available). Each finger relocates in turn toward its target contact (green markers, fixed on the object), then the object makes an in-grasp move, until every fingertip (orange) is within 1 cm of its target. The Result folder lists his per-iteration errors.
+
+The Plan folder's **Plan this run** runs his gait loop from the same start with the chosen servers. The default is his final C++ relocation and gait_traj servers. The plan runs in a separate process and plays like a recorded run; **Show** switches between his run and the plan. His Python servers and his C++ sd/dpt servers fail as committed; **Shell fixes** turns on the documented toggles that get them further.
+
+## Bala's gait loop
+
+`in_grasp.bala` holds his Python gait code on Python 3, as committed plus marked patches (`src/in_grasp/bala/PROVENANCE.md`). `in_grasp.bala.ros` is an in-process stand-in for ROS. `in_grasp.gait2017` holds his 2017 C++ gait servers: his problem files compiled unmodified against his vendored 2017 stack (`cpp/third_party/bala2017/README.md`), with their ROS shells ported. `in_grasp.bala_gait` runs his loop (`get_gait_plan`) with any of his servers:
+
+```python
+from in_grasp.bala_gait import plan_his_run
+run = plan_his_run("banana", 0, relocation="cpp", in_grasp="cpp_gait_traj",
+                   relocation_options={"seed": 0}, in_grasp_options={"seed": 0})
+run.converged, run.iterations, run.final_errors
+```
+
+His C++ servers need PCL (in `environment.yml`) and SNOPT (the plugin and library below). His Python servers need pyOpt (`scripts/build_pyopt.sh`). Two runners compare the port with his recorded runs:
+
+```bash
+conda run -n ihm python -m in_grasp.bala_gait_bench --seeds 0 1 2 3 4 --out results/gait.csv   # his loop on his 20 starts
+conda run -n ihm python -m in_grasp.bala_provenance --seeds 20 --out results/relocation.csv   # step by step
+```
+
+MIGRATION.md M9 has the findings. His recorded relocations came from his final C++ relocation server. With his C++ relocation and gait_traj servers, his loop converges on as many starts as his runs did.
 
 ## C++ core
 
@@ -153,14 +177,16 @@ With `IN_GRASP_SNOPT_LIB` set when CMake configures, ctest also runs the smoke t
 | `src/in_grasp/bench.py`, `metrics.py` | the benchmark runner and its error metrics (port of `error_api.py`) |
 | `src/in_grasp/kinematics.py` | `HandModel` FK in `palm_link`, pose conventions, the planner's object-follows-thumb rule |
 | `src/in_grasp/data.py`, `objects.py`, `assets.py`, `paths.py` | benchmark CSVs and trajectories, YCB meshes, the URDF with vendored meshes, file locations |
-| `src/in_grasp/gait_data.py`, `collision.py`, `binvox.py`, `relocation.py` | finger gaiting: Bala's recorded gait runs (targets de-aliased) and input files; his 2018 FCL collision layer and finger relocation (`_finger_gait`), object voxelisation. The faithful port of his 2017 gait loop is in progress (MIGRATION.md M9) |
+| `src/in_grasp/gait_data.py`, `collision.py`, `binvox.py`, `relocation.py` | finger gaiting: Bala's recorded gait runs (targets de-aliased) and input files; his 2018 FCL collision layer and finger relocation (`_finger_gait`), object voxelisation |
 | `src/in_grasp/bala/`, `bala_gait.py` | Bala's Python 2 gait code on Python 3 (M9): his files as `2to3` + committed patches (`bala/PROVENANCE.md`), an in-process ROS stand-in (`bala/ros.py`), and a shell that runs his gait loop with his servers |
+| `src/in_grasp/gait2017.py`, `_gait2017_*` | his 2017 C++ gait servers (relocation; in-grasp sd, dpt, gait_traj) as his ROS services, and the reconstruction of their lost reachable-workspace hulls |
+| `src/in_grasp/bala_gait_bench.py`, `bala_provenance.py` | his loop over his 20 starts, and his recorded steps against each candidate server (M9 P3) |
 | `src/in_grasp/fit_objects.py`, `sdf.py`, `object_placements.json` | per-grasp fit of each YCB mesh's pose in Bala's object frame, signed-distance grids, the fitted poses |
 | `src/in_grasp/_<variant>` | extension modules (built from `cpp/`) |
-| `cpp/` | planner shell, bindings, smoke test, vendored ll4ma pieces, SNOPT shim |
+| `cpp/` | planner shell, bindings, smoke test, vendored ll4ma pieces, SNOPT shim; `gait2017_*` (his 2017 gait servers' shells) and `third_party/bala2017/` (his 2017 C++ stack, ROS-free) |
 | `scripts/` | `install_ppnf.sh` (SNOPT plugin), `build_snopt.sh` (SNOPT, outside the repo), `build_pyopt.sh` (pyOpt with SNOPT, for Bala's Python servers) |
-| `results/` | benchmark results |
-| `tests/` | pytest suite (144 tests; SNOPT and gait ones skip without them) |
+| `results/` | benchmark results; his gait loop's outcomes and step provenance (M9 P3) |
+| `tests/` | pytest suite (157 tests; SNOPT, pyOpt and C++ gait-server ones skip without them) |
 
 ## Known issues
 

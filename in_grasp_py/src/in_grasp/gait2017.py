@@ -14,10 +14,13 @@ Inputs his servers read from his workspace:
   available. YCB's ``google_16k/nontextured.ply`` stands in: PCL reads its vertices, as his
   vertex-only export of the same mesh would have held (his hand clouds are such MeshLab exports).
   His final relocation problem has its collision constraints switched off, and his in-grasp problems
-  check only the reachable hulls, so none of them uses it.
-- the in-grasp servers' four reachable-workspace hulls ``reachable_cvx_{index,middle,ring,thumb}.ply``,
-  which are lost. :func:`reachable_hulls` reconstructs them from his 2017 workspace meshes
-  (``grasp_gaits/data/robot_models``); every in-grasp result records the recipe used.
+  check only the reachable hulls (or nothing), so none of them uses it.
+- the four reachable-workspace hulls ``reachable_cvx_{index,middle,ring,thumb}.ply``, which are
+  lost. The sd and dpt servers' problem (``in_grasp_gait.cpp``) moves the object by the desired
+  contacts' signed distances to them; gait_traj's (``in_grasp_gait_traj.cpp``) has that term
+  commented out and moves the object toward ``desired_object_pose`` instead, so it doesn't read
+  them. :func:`reachable_hulls` reconstructs them from his 2017 workspace meshes
+  (``grasp_gaits/data/robot_models``); every in-grasp service records the recipe used.
 
 His relocation server and the dpt and gait_traj in-grasp servers started SNOPT from one random
 individual (pagmo's random seed each call); the sd server from the current joints. ``seed`` makes a

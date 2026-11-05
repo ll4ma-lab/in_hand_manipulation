@@ -86,7 +86,7 @@ def test_plan_this_run_with_his_cpp_servers(app):
     while app.gui.show.value != "Planned" and time.time() < deadline:
         time.sleep(0.05)
     how, run = app.state["planned"]["banana_0"]
-    assert how.startswith("cpp + cpp_gait_traj (poisson hulls)") and run.converged
+    assert how.startswith("cpp + cpp_gait_traj, seed 0") and run.converged
     assert "His loop with cpp + cpp_gait_traj" in app.gui.info.content
     assert GREEN in app.gui.status.content
     app.gui.show.value = "Recorded"
