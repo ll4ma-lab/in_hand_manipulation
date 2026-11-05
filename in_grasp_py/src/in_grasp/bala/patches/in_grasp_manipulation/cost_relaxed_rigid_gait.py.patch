@@ -1,0 +1,20 @@
+--- a/repo@ddbda3c/in_grasp_manipulation/python/cost_relaxed_rigid_gait.py (2to3)
++++ b/in_grasp_manipulation/cost_relaxed_rigid_gait.py
+@@ -9,7 +9,7 @@
+     wl=dyn_model.wl
+     f0=3
+     l_linear=0.0
+-    t_step=int(t_step)
++    t_step=int(np.asarray(t_step).reshape(()))  # [port] NumPy 2 refuses int() of a 1-element array
+     if t_step>0:
+         # Adding a cost for linear interpolation of object pose:
+         des_finger_pose=np.ravel(dyn_model.linear_finger_poses[t_step])
+@@ -45,7 +45,7 @@
+     wo=dyn_model.wo    
+     wl=dyn_model.wl
+     gradient_fk=np.zeros(dyn_model.m)
+-    t_step=int(t_step)
++    t_step=int(np.asarray(t_step).reshape(()))  # [port] NumPy 2 refuses int() of a 1-element array
+     f0=3
+ 
+     if t_step>0:

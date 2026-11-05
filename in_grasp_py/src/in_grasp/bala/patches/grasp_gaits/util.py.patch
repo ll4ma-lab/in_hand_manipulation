@@ -1,0 +1,11 @@
+--- a/repo@ddbda3c/grasp_gaits/python/util.py (2to3)
++++ b/grasp_gaits/util.py
+@@ -30,7 +30,7 @@
+     >>> dehomogenize([[1, 2], [4, 4]]).tolist()
+     [[0.5], [1.0]]
+     """
+-    a = np.asfarray(a)
++    a = np.asarray(a, dtype=float)  # [port] np.asfarray was removed in NumPy 2
+     return a[...,:-1] / a[...,np.newaxis,-1]
+ 
+ def transform(v, M, w=1):

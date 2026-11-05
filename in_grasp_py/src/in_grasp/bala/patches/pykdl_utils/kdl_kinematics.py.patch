@@ -1,0 +1,103 @@
+--- a/hrl-kdl@d2f3bd1/pykdl_utils/src/pykdl_utils/kdl_kinematics.py (2to3)
++++ b/pykdl_utils/kdl_kinematics.py
+@@ -32,19 +32,19 @@
+ import numpy as np
+ 
+ import PyKDL as kdl
+-import rospy
+-
+-from sensor_msgs.msg import JointState
+-import hrl_geom.transformations as trans
+-from hrl_geom.pose_converter import PoseConv
+-from kdl_parser import kdl_tree_from_urdf_model
++from ..ros import rospy
++
++from ..ros import JointState
++from ..hrl_geom import transformations as trans
++from ..hrl_geom.pose_converter import PoseConv
++from .kdl_parser import kdl_tree_from_urdf_model
+ from urdf_parser_py.urdf import Robot
+ 
+ def create_kdl_kin(base_link, end_link, urdf_filename=None, description_param="/robot_description"):
+     if urdf_filename is None:
+         robot = Robot.from_parameter_server(key=description_param)
+     else:
+-        f = file(urdf_filename, 'r')
++        f = open(urdf_filename, 'r')
+         robot = Robot.from_xml_string(f.read())
+         f.close()
+     return KDLKinematics(robot, base_link, end_link)
+@@ -207,7 +207,7 @@
+         if kinematics_status >= 0:
+             p = endeffec_frame.p
+             M = endeffec_frame.M
+-            return np.mat([[M[0,0], M[0,1], M[0,2], p.x()],
++            return np.asmatrix([[M[0,0], M[0,1], M[0,2], p.x()],
+                            [M[1,0], M[1,1], M[1,2], p.y()],
+                            [M[2,0], M[2,1], M[2,2], p.z()],
+                            [     0,      0,      0,     1]])
+@@ -366,15 +366,15 @@
+     def inverse_biased(self, pose, q_init, q_bias, q_bias_weights, rot_weight=1.,
+                        bias_vel=0.01, num_iter=100):
+         # This code is potentially volatile
+-        q_out = np.mat(self.inverse_search(pose)).T
++        q_out = np.asmatrix(self.inverse_search(pose)).T
+         for i in range(num_iter):
+             pos_fk, rot_fk = PoseConv.to_pos_rot(self.forward(q_out))
+-            delta_twist = np.mat(np.zeros((6, 1)))
++            delta_twist = np.asmatrix(np.zeros((6, 1)))
+             pos_delta = pos - pos_fk
+             delta_twist[:3,0] = pos_delta
+-            rot_delta = np.mat(np.eye(4))
++            rot_delta = np.asmatrix(np.eye(4))
+             rot_delta[:3,:3] = rot * rot_fk.T
+-            rot_delta_angles = np.mat(trans.euler_from_matrix(rot_delta)).T
++            rot_delta_angles = np.asmatrix(trans.euler_from_matrix(rot_delta)).T
+             delta_twist[3:6,0] = rot_delta_angles
+             J = self.jacobian(q_out)
+             J[3:6,:] *= np.sqrt(rot_weight)
+@@ -384,7 +384,7 @@
+             q_bias_diff_normed = q_bias_diff * bias_vel / np.linalg.norm(q_bias_diff)
+             delta_q = q_bias_diff_normed + J_tinv * (delta_twist - J * q_bias_diff_normed)
+             q_out += delta_q
+-            q_out = np.mat(self.clip_joints_safe(q_out.T.A[0])).T
++            q_out = np.asmatrix(self.clip_joints_safe(q_out.T.A[0])).T
+         return q_out
+ 
+     ##
+@@ -406,7 +406,7 @@
+ 
+ 
+ def kdl_to_mat(m):
+-    mat =  np.mat(np.zeros((m.rows(), m.columns())))
++    mat =  np.asmatrix(np.zeros((m.rows(), m.columns())))
+     for i in range(m.rows()):
+         for j in range(m.columns()):
+             mat[i,j] = m[i,j]
+@@ -444,7 +444,7 @@
+     if (len(sys.argv) == 1):
+         robot = Robot.from_parameter_server()
+     else:
+-        f = file(sys.argv[1], 'r')
++        f = open(sys.argv[1], 'r')
+         robot = Robot.from_xml_string(f.read())
+         f.close()
+ 
+@@ -463,7 +463,7 @@
+         if q_new is not None:
+             pose_new = kdl_kin.forward(q_new)
+             print("FK on IK:", pose_new)
+-            print("Error:", np.linalg.norm(pose_new * pose**-1 - np.mat(np.eye(4))))
++            print("Error:", np.linalg.norm(pose_new * pose**-1 - np.asmatrix(np.eye(4))))
+         else:
+             print("IK failure")
+         J = kdl_kin.jacobian(q)
+@@ -490,7 +490,7 @@
+                 print("Bad IK, trying search...")
+                 q_search = kdl_kin.inverse_search(pose)
+                 pose_search = kdl_kin.forward(q_search)
+-                print("Result error:", np.linalg.norm(pose_search * pose**-1 - np.mat(np.eye(4))))
++                print("Result error:", np.linalg.norm(pose_search * pose**-1 - np.asmatrix(np.eye(4))))
+             num_times -= 1
+ 
+ if __name__ == "__main__":

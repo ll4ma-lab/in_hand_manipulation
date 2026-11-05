@@ -1,0 +1,26 @@
+--- a/repo@ddbda3c/in_grasp_manipulation/python/handModel.py (2to3)
++++ b/in_grasp_manipulation/handModel.py
+@@ -1,10 +1,10 @@
+ #!/usr/bin/env python
+ 
+-import rospy
+-import roslib
++from ..ros import rospy
++from ..ros import roslib
+ from urdf_parser_py.urdf import Robot
+-from pykdl_utils.kdl_parser import kdl_tree_from_urdf_model
+-from pykdl_utils.kdl_kinematics import KDLKinematics
++from ..pykdl_utils.kdl_parser import kdl_tree_from_urdf_model
++from ..pykdl_utils.kdl_kinematics import KDLKinematics
+ #from sensor_msgs.msg import JointState
+ 
+ import numpy as np
+@@ -34,7 +34,7 @@
+ #        rospy.init_node('hand_model_node')
+ 
+         # Load KDL trees for each hand finger
+-        urdf_file = file(urdf_file_name, 'r')
++        urdf_file = open(urdf_file_name, 'r')
+         self.robot = Robot.from_xml_string(urdf_file.read())
+         urdf_file.close()
+         self.tree = kdl_tree_from_urdf_model(self.robot)

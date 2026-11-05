@@ -35,3 +35,5 @@ IN_GRASP_BUILD_TOOLS = "OFF"  # C++ smoke tests are for the standalone CMake bui
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+# Bala's 2017 code (in_grasp.bala) uses np.matrix throughout; it is kept as is.
+filterwarnings = ["ignore:the matrix subclass is not the recommended way:PendingDeprecationWarning"]

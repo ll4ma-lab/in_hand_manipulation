@@ -187,7 +187,11 @@ def load_gait_input(obj: str, index: int) -> GaitState:
 
 
 def load_gait_run(obj: str, index: int, prefix: str = "svd_r") -> GaitRun:
-    raw = _load(gait_run_path(obj, index, prefix))
+    return parse_gait_record(_load(gait_run_path(obj, index, prefix)), obj, index)
+
+
+def parse_gait_record(raw: list, obj: str, index: int) -> GaitRun:
+    """His loop's record (the list it pickles), from his files or from his loop run here."""
     final_pose = _pose(raw[-2][0])
 
     def state(entry) -> GaitState:

@@ -1,0 +1,11 @@
+--- a/repo@ddbda3c/in_grasp_manipulation/python/pyOpt_wrapper_manipulator.py (2to3)
++++ b/in_grasp_manipulation/pyOpt_wrapper_manipulator.py
+@@ -28,7 +28,7 @@
+ 
+         
+         q0=self.robot_fns.get_q(x_n,u)
+-        for i in range(len(q0)/self.robot.m):
++        for i in range(len(q0)//self.robot.m):
+            opt_low_bounds.extend(low_bounds)
+            opt_up_bounds.extend(up_bounds)
+ 

@@ -27,6 +27,9 @@ dependencies:
   # pagmo_plugins_nonfree and kdl_parser are not on conda-forge: built/vendored by the CMake build (M2)
   # SNOPT 7.5 build (M5, scripts/build_snopt.sh): needs a Fortran compiler; SNOPT itself is never installed from here
   - fortran-compiler
+  # Bala's Python gait code (M9, in_grasp.bala): PyKDL matching orocos-kdl; pyOpt is built by
+  # scripts/build_pyopt.sh against the SNOPT source
+  - python-orocos-kdl
   # python
   - numpy
   - scipy
@@ -37,3 +40,4 @@ dependencies:
       - viser>=1.0
       - yourdfpy>=0.0.53
       - trimesh
+      - urdf-parser-py  # Bala's handModel (M9)

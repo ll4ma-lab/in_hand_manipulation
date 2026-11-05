@@ -1,0 +1,14 @@
+--- a/repo@ddbda3c/in_grasp_manipulation/python/traj_opt.py (2to3)
++++ b/in_grasp_manipulation/traj_opt.py
+@@ -1,9 +1,9 @@
+ 
+ #import numpy as np
+-import pyOpt_wrapper_manipulator as pyOpt_wrapper
++from . import pyOpt_wrapper_manipulator as pyOpt_wrapper
+ #import ilqr_with_x as ilqr
+ #import  manipulator_opt_functions as opt_fn
+-import  manipulator_opt_functions_time_parsing as opt_fn
++from . import  manipulator_opt_functions_time_parsing as opt_fn
+ class TrajOpt:
+     '''
+     This class contains trajectory optimization methods, currently has ILQR,

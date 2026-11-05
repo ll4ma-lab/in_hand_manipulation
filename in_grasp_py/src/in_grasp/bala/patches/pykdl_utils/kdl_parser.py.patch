@@ -1,0 +1,29 @@
+--- a/hrl-kdl@d2f3bd1/pykdl_utils/src/pykdl_utils/kdl_parser.py (2to3)
++++ b/pykdl_utils/kdl_parser.py
+@@ -56,7 +56,7 @@
+ def urdf_joint_to_kdl_joint(jnt):
+     origin_frame = urdf_pose_to_kdl_frame(jnt.origin)
+     if jnt.joint_type == 'fixed':
+-        return kdl.Joint(jnt.name, kdl.Joint.None)
++        return kdl.Joint(jnt.name, kdl.Joint.Fixed)  # [port] PyKDL >= 1.5 renamed Joint.None
+     axis = kdl.Vector(*jnt.axis)
+     if jnt.joint_type == 'revolute':
+         return kdl.Joint(jnt.name, origin_frame.p,
+@@ -68,7 +68,7 @@
+         return kdl.Joint(jnt.name, origin_frame.p,
+                          origin_frame.M * axis, kdl.Joint.TransAxis)
+     print("Unknown joint type: %s." % jnt.joint_type)
+-    return kdl.Joint(jnt.name, kdl.Joint.None)
++    return kdl.Joint(jnt.name, kdl.Joint.Fixed)  # [port] PyKDL >= 1.5 renamed Joint.None
+ 
+ def urdf_inertial_to_kdl_rbi(i):
+     origin = urdf_pose_to_kdl_frame(i.origin)
+@@ -120,7 +120,7 @@
+     if (len(sys.argv) == 1):
+         robot = Robot.from_parameter_server()
+     else:
+-        f = file(sys.argv[1], 'r')
++        f = open(sys.argv[1], 'r')
+         robot = Robot.from_xml_string(f.read())
+         f.close()
+     tree = kdl_tree_from_urdf_model(robot)

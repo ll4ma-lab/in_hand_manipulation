@@ -154,12 +154,13 @@ With `IN_GRASP_SNOPT_LIB` set when CMake configures, ctest also runs the smoke t
 | `src/in_grasp/kinematics.py` | `HandModel` FK in `palm_link`, pose conventions, the planner's object-follows-thumb rule |
 | `src/in_grasp/data.py`, `objects.py`, `assets.py`, `paths.py` | benchmark CSVs and trajectories, YCB meshes, the URDF with vendored meshes, file locations |
 | `src/in_grasp/gait_data.py`, `collision.py`, `binvox.py`, `relocation.py` | finger gaiting: Bala's recorded gait runs (targets de-aliased) and input files; his 2018 FCL collision layer and finger relocation (`_finger_gait`), object voxelisation. The faithful port of his 2017 gait loop is in progress (MIGRATION.md M9) |
+| `src/in_grasp/bala/`, `bala_gait.py` | Bala's Python 2 gait code on Python 3 (M9): his files as `2to3` + committed patches (`bala/PROVENANCE.md`), an in-process ROS stand-in (`bala/ros.py`), and a shell that runs his gait loop with his servers |
 | `src/in_grasp/fit_objects.py`, `sdf.py`, `object_placements.json` | per-grasp fit of each YCB mesh's pose in Bala's object frame, signed-distance grids, the fitted poses |
 | `src/in_grasp/_<variant>` | extension modules (built from `cpp/`) |
 | `cpp/` | planner shell, bindings, smoke test, vendored ll4ma pieces, SNOPT shim |
 | `scripts/` | `install_ppnf.sh` (SNOPT plugin), `build_snopt.sh` (SNOPT, outside the repo), `build_pyopt.sh` (pyOpt with SNOPT, for Bala's Python servers) |
 | `results/` | benchmark results |
-| `tests/` | pytest suite (134 tests; SNOPT and gait ones skip without them) |
+| `tests/` | pytest suite (144 tests; SNOPT and gait ones skip without them) |
 
 ## Known issues
 

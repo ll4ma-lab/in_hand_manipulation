@@ -26,7 +26,7 @@ is to run it from Python 3 and drive interactive [viser](https://viser.studio) d
 | M6 Polish | **done** | 1–2 d | Quickstart README, `in-grasp-demo` / `in-grasp-bench`, known limitations, tag `in-grasp-py-v0.1` |
 | M7 Object placement in the viewers | **done** | ~1 d | Per-grasp fit of each YCB mesh in Bala's object frame: contacts on the surface (≤ 0.25 mm), no hand penetration |
 | M8 Finger gaiting | **superseded by M9** (audit 2026-11-04) | ~2–3 wk | G1/G2 (his 2018 relocation + collision) kept; G3/G4 removed: they changed his methods and were validated against misread data |
-| M9 Faithful gait port | in progress (F0–F3 done) | ~2–3 wk | Port his 2017 gait code as is: Python 3 copies of his Python (on pyOpt + his SNOPT build), his C++ servers compiled unmodified; establish which produced his recorded runs |
+| M9 Faithful gait port | in progress (F0–F3, P1 done; P2 next) | ~2–3 wk | Port his 2017 gait code as is: Python 3 copies of his Python (on pyOpt + his SNOPT build), his C++ servers compiled unmodified; establish which produced his recorded runs |
 
 Rough total: 2.5–4 weeks for one developer.
 
@@ -534,6 +534,13 @@ Goal (user, 2026-11-04): bring his code over **as is**: run it on Python 3 and p
 - Lost: the `reachable_cvx_*.ply` hulls of `in_grasp_dpt_server.cpp`.
 
 #### Checkpoints
+**Replan (2026-11-04, rev 2; user's choices):**
+- The deliverable is his **final committed** version of each 2017 component, with the dependency revisions current at its last commit. Other revisions are built only as test fixtures.
+- Reproducing his recorded runs is a **time-boxed** search over a fixed candidate list.
+- His older Python in-grasp planner (producer of the stored benchmark trajectories) becomes **M10**, later.
+
+The remaining checkpoints are P1 (his Python on Python 3), P2 (his 2017 C++ servers), P3 (provenance search + loop validation), P4 (viewer) and P5 (finalize).
+
 **F0 Ground truth + audit: done (2026-11-04).**
 - [x] `gait_data.load_gait_run` de-aliases the targets (`T_k · T_final⁻¹ · recorded`). `load_gait_input` reads his input files `r_<obj>_<i>.p` as his loop did (AGP:296-331; `mustard` names the mustard bottle).
 - [x] The de-aliased start targets equal those computed from the input files to ~1e-17 on 24 of the 25 runs, pringles included.
@@ -582,10 +589,27 @@ Goal (user, 2026-11-04): bring his code over **as is**: run it on Python 3 and p
 
 So the recorded runs came from his C++ relocation and in-grasp servers (F5). His Python servers are still ported (F4), as his code, with these defects documented.
 
-**F4 environment (2026-11-04).**
-- PyKDL 1.5.4 (conda-forge `python-orocos-kdl`, matching the env's orocos-kdl) and `urdf_parser_py` 0.0.4 (PyPI, the ROS 1 package) are installed.
-- His `handModel.py` also needs `pykdl_utils` (hrl-kdl: `kdl_tree_from_urdf_model`, `KDLKinematics`), which isn't on the machine.
-- Port sources are taken at ddbda3c, the commit that added the recorded runs. All are unchanged since, except `grasp_class.py` and the in-package `kdl_allegro_model.py`. `ll4ma_kdl`'s `kdl_allegro_model.py` is taken at 02a3440, the version current until 2018-03; its `handModel.py` is identical to `in_grasp_manipulation/python/handModel.py`.
+**P1 His Python gait code on Python 3: done (2026-11-05).**
+- [x] **`in_grasp.bala`:** his 20 files at pinned revisions.
+  - Gait loop, kinematic relocation server, contact server, in-grasp gait server with its cost / pyOpt wrapper / kinematics: repo @ddbda3c.
+  - `ll4ma_kdl` model: @02a3440.
+  - `pykdl_utils` / `hrl_geom`: hrl-kdl @d2f3bd1.
+  - The run-era URDFs.
+
+  Each copy is `2to3(original)` plus a committed patch (`bala/patches/`, 140 changed lines in all, two files untouched). `bala/vendor.py` rebuilds every diff from the original source; `bala/PROVENANCE.md` explains each kind of change: Python 3 / NumPy 2, package-relative imports, paths, ROS → `bala/ros.py`, no-op viz stand-ins.
+- [x] **`bala/ros.py`, the in-process ROS stand-in:**
+  - genpy-like messages;
+  - his **run-era service definitions**;
+  - calls that copy and type-check like ROS serialization;
+  - Python 2 pickle loading of his files;
+  - `object_models()` for his `/home/bala/object_models`.
+- [x] **`in_grasp.bala_gait`:** starts his servers as their `__main__` blocks did and runs his `get_gait_plan` on `r_*.p`. `gait_data.parse_gait_record` reads its record like his. PyKDL 1.5.4 (`python-orocos-kdl`) and `urdf_parser_py` were added to `environment.yml`.
+- **Findings:**
+  - **Contacts.** His contact server reproduces **every contact read his loop made** in his 20 runs exactly (157 reads, ≤ 1e-9 m). The 6 start contacts that differ by up to 4.3 mm aren't reads: his loop copies them from the input files, which an earlier process wrote.
+  - **His Python relocation server can't answer his loop as committed** (3 of 4 response fields). With the `fill_missing_response_fields` shell fix it runs, but in 0.003 s (SNOPT INFO 13), and its joints differ from his recorded steps by 0.3–0.8 rad.
+  - **His Python in-grasp server can't either.** It reads `f_index[i].data` of an `int16[]`; with the `f_index_as_int64` shell fix it fails on his `linear_finger_poses` at his loop's T = 10, and runs only at T = 1. So his loop can't complete with his committed Python servers (tested).
+  - His `rigid_transform` returns a quaternion with squared norm 1.0016 for banana_0's first in-grasp step: his SVD fit, kept.
+- Tests: `tests/test_bala_port.py` (provenance check, no real ROS imports, the stand-in's genpy/serialization contract, contact reproduction, his servers' documented failures).
 
 **F5 groundwork (2026-11-04).**
 - **His 2017 C++ gait sources at HEAD are the run-era versions:**
@@ -756,6 +780,9 @@ Everything else (≈200 Python 2 files) stays untouched as legacy.
 | 2026-11-04 | Recorded targets are de-aliased in the loader; provenance of his recorded runs is decided by reproducing single steps with each candidate server | His loop stored one shared target list; the committed Python servers can't answer his committed client |
 | 2026-11-04 | His missing dependencies are read from the user's clones in `~/pkgs/bala_deps/` (ll4ma-lab GitHub / robot-learning Bitbucket), vendored only as needed, with provenance | `ll4ma_opt_wrapper` is gone; `optimization_pkg` = `ll4ma_opt_utils` history, `pcl_mesh_tools` = `ll4ma_collision_wrapper` history |
 | 2026-11-04 | SNOPT options per variant as in his servers (rr_const: his 2019-11 rr_const server; others: his 2019-07 benchmark server); SNOPT is the default solver where its library is found | Audit: every variant had his benchmark options, and IPOPT was the default, contrary to "SNOPT stays primary" |
+| 2026-11-04 | M9 rev 2: deliver his final committed 2017 versions; time-boxed provenance search over a fixed candidate list; his older Python in-grasp planner → M10 | User's choices after the C++ provenance finding and the size of his 2017 stack |
+| 2026-11-05 | His Python files are vendored as `2to3(original@rev)` + committed patches, checked by a test that rebuilds the diffs; ROS replaced by an in-process stand-in keeping genpy's message and serialization contract and his run-era service definitions | Every change to his code is visible and reviewable; runtime behaviour at ROS boundaries (argument counts, type checks, copies) matches his |
+| 2026-11-05 | His defects are kept; `ros.SHELL_FIXES` (off by default) lets his Python servers past the two interface mismatches, never past bugs in his method code | Port as is; the toggles exist only so the provenance search can run them |
 | 2026-11-02 | viser in-process (no middleware) | Purely kinematic, single process, simplest |
 | 2026-11-02 | Vendor ROS-stripped minimal copies of `ll4ma_kdl` / `ll4ma_opt_utils` pieces, recording upstream commits | Their catkin packaging can't be used without ROS; only ~5 files needed |
 | 2026-11-02 | Method `.cpp` files compiled unmodified from their original location | Single source of truth; fidelity |
@@ -803,3 +830,4 @@ Everything else (≈200 Python 2 files) stays untouched as legacy.
 - 2026-11-04: Port fidelity audit; M8 superseded by M9 (faithful gait port). F0: recorded targets de-aliased (his loop stored the final targets in every entry), `load_gait_input` for his input files; his SNOPT was 7.5-1.4 like ours; his recorded runs most likely came from his C++ servers.
 - 2026-11-04: M9 F1: the M8 changes to his gait methods removed (contact_in_grasp, kinematic_relocation rewrite, gait.py, gait_bench.py). F2: per-variant SNOPT options as in his servers, SNOPT default; benchmark unchanged bit for bit; rr_const still needs the shift under SNOPT with his options.
 - 2026-11-04: M9 F3: pyOpt (madebr fork = 1.2.0 + Python 3 only, audited) built against SNOPT 7.5-1.4 by `scripts/build_pyopt.sh`; reproduces TP37 and his recorded SNOPT option block.
+- 2026-11-05: M9 P1: his Python gait code on Python 3 (`in_grasp.bala`, `bala_gait`), patch-checked provenance; reproduces every contact read of his loop; his committed Python servers can't run his loop (documented, tested).

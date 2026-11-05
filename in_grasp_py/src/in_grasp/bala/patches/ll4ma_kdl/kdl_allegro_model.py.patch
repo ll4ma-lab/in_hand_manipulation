@@ -1,0 +1,13 @@
+--- a/ll4ma_kdl@02a3440/scripts/kdl_allegro_model.py (2to3)
++++ b/ll4ma_kdl/kdl_allegro_model.py
+@@ -1,7 +1,7 @@
+ # This file creates an instance of the allegro robot with FK and Jacobian using KDL.
+-import rospy
+-from rospkg import RosPack
+-import handModel
++from ..ros import rospy
++from ..ros import RosPack, BALA_DATA
++from . import handModel
+ import numpy as np
+ from numpy import cos,sin
+ from numpy.linalg import inv

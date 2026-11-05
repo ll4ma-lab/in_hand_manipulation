@@ -1,0 +1,22 @@
+--- a/repo@ddbda3c/in_grasp_manipulation/python/kdl_allegro_model.py (2to3)
++++ b/in_grasp_manipulation/kdl_allegro_model.py
+@@ -1,7 +1,7 @@
+ # This file creates an instance of the allegro robot with FK and Jacobian using KDL.
+-import rospy
+-from rospkg import RosPack
+-import handModel
++from ..ros import rospy
++from ..ros import RosPack, BALA_DATA
++from . import handModel
+ import numpy as np
+ from numpy import cos,sin
+ from numpy.linalg import inv
+@@ -23,7 +23,7 @@
+         rp = RosPack()
+         packages = rp.list()
+         path = rp.get_path('urlg_robots_description')
+-        path='../urdf/allegro.urdf'
++        path=str(BALA_DATA/'in_grasp_manipulation/urdf/allegro.urdf')  # [port] his '../urdf/allegro.urdf', from in_grasp_manipulation/python
+         #path= path + '/urdf/allegro_right/allegro_hand_description_right.urdf'
+         self.kdlModel=handModel.HandSimpleModel(path)
+         low_bounds=[]

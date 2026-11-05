@@ -1,0 +1,11 @@
+--- a/repo@ddbda3c/grasp_gaits/python/splocs.py (2to3)
++++ b/grasp_gaits/splocs.py
+@@ -2,7 +2,7 @@
+ from scipy import sparse
+ from scipy.sparse.linalg import splu
+ 
+-from util import veclen, normalized
++from .util import veclen, normalized
+ 
+ 
+ def compute_mesh_laplacian(verts, tris):
