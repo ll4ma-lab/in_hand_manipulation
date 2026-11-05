@@ -649,8 +649,44 @@ So the recorded runs came from his C++ relocation and in-grasp servers (F5). His
   - his recorded costs reached on banana_0;
   - seeded reproducibility, with only the relocated finger moving;
   - his loop with the C++ relocation server gets through the first round, then stops in his Python in-grasp server at T = 10.
-- [ ] His in-grasp shells: `in_grasp_sd_server` (T = 1, seeded from the current joints), `in_grasp_gait_traj_server` (T = `req.T`), and `in_grasp_dpt_server` (T = 1, with reconstructed `reachable_cvx` hulls, flagged).
-- [ ] His ppnf fork vs upstream ppnf and our shim; rr_const retested unshifted.
+- [x] **His in-grasp servers** (`in_grasp_{sd,dpt,gait_traj}_server.cpp`):
+  - **Shell:** `cpp/gait2017_in_grasp.cpp` ports his three near-identical files as one, compiled once per server against the problem that server linked. sd and dpt link `in_grasp_gait.cpp` (T = 1); gait_traj links `in_grasp_gait_traj.cpp` (T = `req.T`).
+  - **Modules:** `in_grasp._gait2017_in_grasp_{sd,dpt,gait_traj}`.
+  - **Python:** `gait2017.InGraspService` registers one as `in_hand/primitive/in_grasp_manipulation`. `bala_gait.IN_GRASP_SERVERS["cpp_sd" | "cpp_dpt" | "cpp_gait_traj"]`. `run_his_loop` takes options for each server (seed, hulls, fixes).
+  - **Object clouds:** his sd and gait_traj servers load the banana's cloud whatever the object; dpt reads `/obj_name`. Kept as committed; his in-grasp problems don't read it.
+- [x] **Reachable-workspace hulls reconstructed** (`gait2017.reachable_hulls`). All three in-grasp problems take the desired contacts' signed distances to four hulls, `reachable_cvx_{index,middle,ring,thumb}.ply`, which are lost. Two of his hulls survive in `grasp_gaits/data/robot_models` (2017-08-28):
+  - `cvx_index.ply` is exactly the convex hull of `poisson_index.ply` (607 vertices, ≤ 1e-5 m apart: ASCII rounding);
+  - `cvx_thumb.ply` is the hull of `voxel_thumb.ply` scaled by 0.9 about the palm origin.
+
+  Recipes:
+  - **`poisson`** (default): hull(poisson_f). These are the convex versions of the workspaces his Python in-grasp server used (`cvx_index`, `poisson_middle/ring/thumb`).
+  - **`voxel_0.9`:** 0.9·hull(voxel_f).
+  - **`surviving`:** his two files, plus poisson hulls for middle and ring.
+
+  Every in-grasp service records its recipe. P3 compares them.
+- **Findings:**
+  - **Which problem each server linked** comes from his CMake history:
+    - 2017-09-08: sd enabled, linking `in_grasp_gait.cpp`.
+    - 2017-09-10: replaced by dpt (`in_grasp_reachable_server`), still linking `in_grasp_gait.cpp`.
+    - 2017-09-11: gait_traj added.
+    - From then to 2018-01, all three are commented out. The commented dpt line later names `in_grasp_rr_const.cpp`, so the build behind his runs isn't in git.
+  - **As committed, only gait_traj runs.**
+    - The sd shell doesn't link. Its wrapper (`pagmo_wrapper.hpp`) calls `sparse_gradient` / `gradient_sparsity`, which his final `in_grasp_gait.cpp` comments out. It is built with the full wrapper instead (a marked build fix).
+    - sd and dpt pass `c_tol` vectors of size 0 and 2 for a problem with 1 constraint, which pagmo rejects in `set_c_tol`. Tested.
+    - sd also never sets `robotKDL::f_dof`, which has no initialiser and indexes his gradient.
+
+    `gait2017.ShellFixes` (`c_tol_size`: his value once per constraint; `f_dof`: 4, as his other two servers set it), off by default, lets them run in P3. gait_traj's `c_tol` matches its constraints at his loop's T = 10, and it is the only server that reads `req.T`.
+  - **The hulls decide the in-grasp motion.** `in_grasp_gait.cpp` moves the object only through the desired contacts' signed distances to the hulls. `desired_object_pose` (his loop's `rigid_transform` fit) is stored and never read.
+  - **His loop runs end to end with his C++ servers.** With the relocation and gait_traj servers (poisson hulls, seed 0), banana_0 converges in 5 iterations, final errors [0.1, 0, 4.6, 6.8] mm. His run: 6 iterations, [0.1, 0, 2.3, 5.3] mm.
+    - gait_traj solves end at SNOPT's major-iteration limit (INFO 32) in about 1–2 s. His first in-grasp step on banana_0 took 13.5 s.
+    - With the fixes, sd stays at its start on that step (INFO 41).
+- Tests (`tests/test_gait2017.py`, 10 in all):
+  - the hull recipes against his two surviving hulls;
+  - sd and dpt failing as committed;
+  - sd's determinism with the fixes;
+  - gait_traj's response;
+  - his loop converging on banana_0 with his C++ servers.
+- [ ] **His ppnf fork vs upstream ppnf and our shim, then rr_const retested unshifted.** His fork is upstream 9bc38a4 (2017-06-14) plus build and test changes; its headers are unchanged. The installed ppnf (687a453) keeps `evolve` in a compiled source, which `install_ppnf.sh` deleted after the build. The line comparison needs that source.
 
 **F5 groundwork (2026-11-04).**
 - **His 2017 C++ gait sources at HEAD are the run-era versions:**
@@ -826,6 +862,7 @@ Everything else (≈200 Python 2 files) stays untouched as legacy.
 | 2026-11-05 | His defects are kept; `ros.SHELL_FIXES` (off by default) lets his Python servers past the two interface mismatches, never past bugs in his method code | Port as is; the toggles exist only so the provenance search can run them |
 | 2026-11-05 | P3 provenance comparison is statistical (many seeded starts per step, recorded cost vs the distribution, plus loop-outcome statistics), time-boxed; libccd single precision built from the user's clone | His final relocation and two of the in-grasp servers start SNOPT from a random point, so no candidate can reproduce his steps exactly |
 | 2026-11-05 | His C++ servers are seeded only when a seed is given (default: unseeded, as his) | Reproducible tests and search without changing his method |
+| 2026-11-05 | His in-grasp servers' lost `reachable_cvx_*` hulls are reconstructed as convex hulls of his 2017 workspace meshes (default: `poisson`), with two other recipes for P3; his sd server is built with the full pagmo wrapper so it links | His surviving `cvx_index` = hull(`poisson_index`) exactly; the sd shell can't link against his final problem file otherwise |
 | 2026-11-02 | viser in-process (no middleware) | Purely kinematic, single process, simplest |
 | 2026-11-02 | Vendor ROS-stripped minimal copies of `ll4ma_kdl` / `ll4ma_opt_utils` pieces, recording upstream commits | Their catkin packaging can't be used without ROS; only ~5 files needed |
 | 2026-11-02 | Method `.cpp` files compiled unmodified from their original location | Single source of truth; fidelity |
@@ -875,3 +912,4 @@ Everything else (≈200 Python 2 files) stays untouched as legacy.
 - 2026-11-04: M9 F3: pyOpt (madebr fork = 1.2.0 + Python 3 only, audited) built against SNOPT 7.5-1.4 by `scripts/build_pyopt.sh`; reproduces TP37 and his recorded SNOPT option block.
 - 2026-11-05: M9 P1: his Python gait code on Python 3 (`in_grasp.bala`, `bala_gait`), patch-checked provenance; reproduces every contact read of his loop; his committed Python servers can't run his loop (documented, tested).
 - 2026-11-05: M9 P2: his 2017 C++ stack vendored ROS-free (optimization_pkg, pcl_mesh_tools, robot_kdl, libccd single precision) and his gait problems compiled unmodified; his relocation server's shell ported (`in_grasp.gait2017`). His recorded relocations score this problem's optimum cost (87 % of 620 steps at our median, 605 within our range).
+- 2026-11-05: M9 P2: his three in-grasp servers' shells ported (`cpp/gait2017_in_grasp.cpp`); only gait_traj runs as committed (sd doesn't link, sd/dpt `c_tol` sizes rejected; toggles for P3); reachable hulls reconstructed from his 2017 workspace meshes; his loop converges on banana_0 with his C++ servers.

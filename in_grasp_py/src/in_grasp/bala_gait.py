@@ -9,8 +9,9 @@ into ``out_dir``; :func:`load_record` reads it like his recorded runs (targets d
 Servers: ``"python"`` are his committed Python servers. As committed they can't answer his loop
 (``RelocateFingerKin`` gets 3 of 4 response fields; the in-grasp server reads ``f_index[i].data``
 and fails on ``linear_finger_poses`` at T = 10); ``in_grasp.bala.ros.SHELL_FIXES`` documents the
-toggles that get the first two past. ``"cpp"`` are his final committed C++ servers
-(``in_grasp.gait2017``), which his recorded runs came from.
+toggles that get the first two past. ``"cpp"`` (relocation) and ``"cpp_sd"``, ``"cpp_dpt"``,
+``"cpp_gait_traj"`` (in-grasp) are his final committed C++ servers (``in_grasp.gait2017``); his
+recorded relocations came from the first. Of the in-grasp servers only gait_traj runs as committed.
 """
 
 from __future__ import annotations
@@ -68,8 +69,19 @@ def start_cpp_relocation_server(seed: int | None = None) -> None:
     gait2017.start_relocation_server(seed)
 
 
+def _cpp_in_grasp(server: str):
+    def start(hulls: str = "poisson", seed: int | None = None, fixes: dict | None = None) -> None:
+        f"""in_grasp_{server}_server's main() (in_grasp.gait2017)."""
+        from . import gait2017
+
+        gait2017.start_in_grasp_server(server, hulls, seed, fixes)
+
+    return start
+
+
 RELOCATION_SERVERS = {"python": start_python_relocation_server, "cpp": start_cpp_relocation_server}
-IN_GRASP_SERVERS = {"python": start_python_in_grasp_server}
+IN_GRASP_SERVERS = {"python": start_python_in_grasp_server, "cpp_sd": _cpp_in_grasp("sd"),
+                    "cpp_dpt": _cpp_in_grasp("dpt"), "cpp_gait_traj": _cpp_in_grasp("gait_traj")}  # fmt: skip
 
 
 @contextlib.contextmanager
@@ -90,8 +102,11 @@ def run_his_loop(
     in_grasp: str = "python",
     prefix: str = "port",
     shell_fixes: dict | None = None,
+    relocation_options: dict | None = None,
+    in_grasp_options: dict | None = None,
 ) -> Path:
-    """His ``get_gait_plan`` on ``r_<object>_<index>.p`` with the chosen servers; returns its record."""
+    """His ``get_gait_plan`` on ``r_<object>_<index>.p`` with the chosen servers; returns its record.
+    ``*_options`` go to the server starters (C++ servers: ``seed``; in-grasp also ``hulls``, ``fixes``)."""
     from .bala.grasp_gaits import automated_gait_planner as agp
 
     out_dir = Path(out_dir)
@@ -102,8 +117,8 @@ def run_his_loop(
     try:
         with _cwd(out_dir):  # his loop writes its record here; SNOPT its print files
             start_contact_server(obj)
-            RELOCATION_SERVERS[relocation]()
-            IN_GRASP_SERVERS[in_grasp]()
+            RELOCATION_SERVERS[relocation](**(relocation_options or {}))
+            IN_GRASP_SERVERS[in_grasp](**(in_grasp_options or {}))
             agp.get_gait_plan(HIS_NAMES[obj], str(gait_input_path(obj, index)), prefix, index,
                               P=FINGER_ORDER.get(obj, [0, 1, 2, 3]))  # fmt: skip
     finally:

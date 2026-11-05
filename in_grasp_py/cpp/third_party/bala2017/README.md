@@ -7,8 +7,15 @@ were when those servers were last committed. His gait problems themselves are **
 - `in_hand_manipulation/src/problems/finger_gaiting_fns_sd.cpp` (2017-10-18);
 - `in_grasp_manipulation/src/problems/old/in_grasp_gait{,_traj}.cpp`.
 
-His ROS service shells are ported line by line as `in_grasp_py/cpp/gait2017_*.cpp`. Python reaches
-them through `in_grasp.gait2017`.
+His ROS service shells are ported line by line as `in_grasp_py/cpp/gait2017_*.cpp`:
+
+- `gait2017_relocation.cpp`: `finger_gaiting_sd_server.cpp`.
+- `gait2017_in_grasp.cpp`: `in_grasp_{sd,dpt,gait_traj}_server.cpp`, as one file compiled once per
+  server.
+
+Python reaches them through `in_grasp.gait2017`. As committed, the sd server doesn't link. Its
+wrapper calls `sparse_gradient` and `gradient_sparsity`, which his final `in_grasp_gait.cpp` comments
+out. So it is built with the wrapper his other two servers include, a marked shell fix.
 
 Each file here is the original at a pinned revision, plus the edits in `patches/<file>.patch`. The
 manifest is `in_grasp.bala.vendor` (`MANIFEST`, `cpp:` entries). `tests/test_bala_port.py` rebuilds
@@ -49,3 +56,5 @@ Each change carries a `[port]` comment, and the patch shows his original lines.
   `src/in_grasp/bala/PROVENANCE.md`.
 - **Object cloud:** his `/home/bala/object_models/<obj>/google_16k/vertices.ply` is not available.
   YCB's `nontextured.ply` stands in for it (`in_grasp.gait2017`).
+- **Reachable-workspace hulls** of the in-grasp servers: `reachable_cvx_*.ply`, lost. They are
+  reconstructed from his 2017 workspace meshes (`in_grasp.gait2017.reachable_hulls`).

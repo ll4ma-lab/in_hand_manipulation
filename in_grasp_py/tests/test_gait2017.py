@@ -94,3 +94,73 @@ def test_his_loop_runs_his_cpp_relocations(tmp_path):
                      shell_fixes={"f_index_as_int64": True})  # fmt: skip
     service = ros._SERVICES["/regrasp_planner/relocate_finger"][1]
     assert len(service.results) == 4 and all(len(r.n_js) == 16 for r in service.results)
+
+
+# ---------------- in-grasp servers ----------------
+def test_reconstructed_hulls_rest_on_his_surviving_hulls():
+    """His cvx_index.ply is the convex hull of poisson_index.ply, and his cvx_thumb.ply that of
+    voxel_thumb.ply scaled by 0.9: the two recipes behind the reconstructions."""
+    from scipy.spatial import cKDTree
+
+    for recipe, finger, his in [("poisson", 0, "cvx_index.ply"), ("voxel_0.9", 3, "cvx_thumb.ply")]:
+        ours = np.loadtxt(gait2017.reachable_hulls(recipe)[finger], skiprows=7)
+        theirs = gait2017._workspace_points(his)
+        # the same points both ways (his files are ASCII with 6 significant digits)
+        assert cKDTree(theirs).query(ours)[0].max() < 1e-5 and cKDTree(ours).query(theirs)[0].max() < 1e-5
+
+
+def _in_grasp_request(m):
+    """banana_0's first in-grasp call, as his loop made it."""
+    from in_grasp.bala_gait import start_contact_server
+    from in_grasp.gait_data import gait_run_path
+
+    start_contact_server("banana")
+    from in_grasp.bala.grasp_gaits import automated_gait_planner as agp
+
+    raw = ros.load_py2_pickle(open(gait_run_path("banana", 0), "rb"))
+    st, d_pts = raw[4], []
+    for p in load_gait_run("banana", 0).steps[3].state.targets:
+        d = ros.PointStamped()
+        d.point.x, d.point.y, d.point.z = map(float, p)
+        d_pts.append(d)
+    d_obj_pose = agp.rigid_transform(raw[5][3], d_pts, st[0])
+    return ros.InGraspManipulationSdRequest(st[1], st[0], d_pts, [0, 1, 2, 3], 10, [10.0, 1.0, 0.0], d_obj_pose)
+
+
+@pytest.mark.parametrize("server", ["sd", "dpt"])
+def test_sd_and_dpt_servers_fail_as_committed(server):
+    """Their c_tol vectors have the wrong size (sd 0, dpt 2; the problem has 1 constraint), which
+    pagmo rejects before solving."""
+    service = gait2017.InGraspService(server, "banana")
+    with pytest.raises(ValueError, match="set_c_tol"):
+        service(_in_grasp_request(service._m))
+
+
+def test_sd_server_with_shell_fixes_starts_from_the_current_joints():
+    service = gait2017.InGraspService("sd", "banana", fixes={"c_tol_size": True, "f_dof": True})
+    req = _in_grasp_request(service._m)
+    a, b = service(req), service(req)  # seeded with the current joints: deterministic
+    assert a.n_js.position == b.n_js.position and len(a.joint_traj.points) == 1
+
+
+def test_gait_traj_server_plans_his_loops_trajectory():
+    service = gait2017.InGraspService("gait_traj", "banana", seed=3)
+    req = _in_grasp_request(service._m)
+    res = service(req)
+    r = service.results[-1]
+    assert len(r.joint_traj) == 10 and list(res.n_js.position) == r.joint_traj[-1]
+    q = np.array(r.n_obj_pose[3:])
+    assert np.linalg.norm(q) == pytest.approx(1.0)
+    assert np.allclose(gait2017.InGraspService("gait_traj", "banana", seed=3).server.plan(
+        service.request(req), next(gait2017._seeds(3))).n_js, r.n_js)  # fmt: skip
+
+
+def test_his_loop_converges_with_his_cpp_servers(tmp_path):
+    """His loop with his C++ relocation and gait_traj servers on banana_0 (seeded): it converges, as
+    his recorded run did (6 iterations, final errors under his 1 cm threshold)."""
+    from in_grasp.bala_gait import load_record, run_his_loop
+
+    path = run_his_loop("banana", 0, tmp_path, relocation="cpp", in_grasp="cpp_gait_traj",
+                        relocation_options={"seed": 0}, in_grasp_options={"seed": 0})  # fmt: skip
+    run = load_record(path, "banana", 0)
+    assert run.converged and run.iterations < 10 and (run.final_errors < 1e-2).all()
