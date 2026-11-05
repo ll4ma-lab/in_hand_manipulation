@@ -26,7 +26,7 @@ is to run it from Python 3 and drive interactive [viser](https://viser.studio) d
 | M6 Polish | **done** | 1–2 d | Quickstart README, `in-grasp-demo` / `in-grasp-bench`, known limitations, tag `in-grasp-py-v0.1` |
 | M7 Object placement in the viewers | **done** | ~1 d | Per-grasp fit of each YCB mesh in Bala's object frame: contacts on the surface (≤ 0.25 mm), no hand penetration |
 | M8 Finger gaiting | **superseded by M9** (audit 2026-11-04) | ~2–3 wk | G1/G2 (his 2018 relocation + collision) kept; G3/G4 removed: they changed his methods and were validated against misread data |
-| M9 Faithful gait port | **done** except one item: the ppnf comparison (P2), which needs the upstream ppnf source | ~2–3 wk | Port his 2017 gait code as is: Python 3 copies of his Python (on pyOpt + his SNOPT build), his C++ servers compiled unmodified; establish which produced his recorded runs |
+| M9 Faithful gait port | **done** (2026-11-05) | ~2–3 wk | Port his 2017 gait code as is: Python 3 copies of his Python (on pyOpt + his SNOPT build), his C++ servers compiled unmodified; establish which produced his recorded runs |
 
 | M10 His older Python in-grasp planner | later (not scheduled) | ? | The planner that produced the stored benchmark trajectories, ported as is like M9 |
 
@@ -567,7 +567,7 @@ The remaining checkpoints are P1 (his Python on Python 3), P2 (his 2017 C++ serv
 - **Benchmark unchanged:** all five methods match `results/bench_snopt_2026-11-03.csv` goal for goal, P_err identical (100/100 each).
 - **rr_const still needs the shift under SNOPT, even with his rr_const options.** Unshifted, SNOPT reports INFO 1 at the start point in 0.002 s: 1 % of the 100 goals within 1 cm, median 42.9 mm. With the shift: 100 %, 0.5 mm, 0.03 s.
   - Identical on our side: his rr_const problem source (unchanged since his server commit), his server's options, `c_tol` 1e-4, and the SNOPT build.
-  - Left to check: his 2017 ppnf fork and `snopt-interface`, against upstream ppnf and our shim (F5). The shift stays rr_const's SNOPT default until then.
+  - ~~Left to check: his 2017 ppnf fork and `snopt-interface`, against upstream ppnf and our shim (F5).~~ Checked in P2: both match ours, so they don't explain it. His pagmo2 fork is the remaining unchecked piece. The shift stays rr_const's SNOPT default.
 
 **F3 pyOpt itself, with his SNOPT build: done (2026-11-04).**
 - **The fork is pyOpt 1.2.0 for Python 3.** `~/pkgs/bala_deps/pyOpt` is the madebr fork at 635f120. Compared with 1.2.0 (eee7d9a) after `2to3`, docstrings stripped, the only changes in `pySNOPT` and the core classes are:
@@ -692,7 +692,25 @@ So the recorded runs came from his C++ relocation and in-grasp servers (F5). His
   - sd's determinism with the fixes;
   - gait_traj's response;
   - his loop converging on banana_0 with his C++ servers.
-- [ ] **His ppnf fork vs upstream ppnf and our shim, then rr_const retested unshifted.** His fork is upstream 9bc38a4 (2017-06-14) plus build and test changes; its headers are unchanged. The installed ppnf (687a453) keeps `evolve` in a compiled source, which `install_ppnf.sh` deleted after the build. The line comparison needs that source.
+- [x] **His SNOPT path equals ours (2026-11-05).**
+  - **Plugin.** His `pagmo_plugins_nonfree` fork is upstream 9bc38a4 (2017-06-14) plus build and test changes only. Its `snopt7::evolve`, normalised for namespaces and formatting, matches upstream 687a453, which `install_ppnf.sh` builds (the user cloned it to `~/pkgs/bala_deps/pagmo_plugins_nonfree_upstream`), line for line:
+    - the same fitness/gradient callback;
+    - "Major feasibility tolerance" = min(c_tol) when positive and not set by the user;
+    - "Derivative option" 3 or 0 by `has_gradient()`;
+    - the same bounds (equalities `[0, 0]`, inequalities `(-inf, 0]`), cold start, zero states and multipliers, and initial `F` (every row set to the objective in both);
+    - the gradient sparsity;
+    - replacement only if `compare_fc` prefers the result.
+
+    The one difference: 2017 copies the `pagmo::problem` into the callback's data, where upstream keeps a pointer. That doesn't change evaluations.
+  - **C API.** His `snopt-interface` (76b166e, 2017-06-13, the last revision before his runs) and our shim (`cpp/snopt_shim`) do the same:
+    - a 500-entry initial workspace;
+    - no print file for an empty name, and summary on unit 6 when requested;
+    - `snMemA` sizing, then reallocation with "Total int/real workspace";
+    - 1-based indices, `ObjRow + 1`;
+    - `snKerA` with SNOPT's default log and stop routines;
+    - `snEnd`, then free.
+  - **SNOPT** is 7.5-1.4 on both sides (F0).
+  - **So rr_const's need for the shift (F2) isn't explained by the SNOPT path.** What's left of his 2019 rr_const stack that we haven't compared is his pagmo2 fork (`balakumar-s/pagmo2`, ≈v2.10), which isn't among the clones. The shift stays rr_const's SNOPT default.
 
 **P3 Provenance and loop validation: done (2026-11-05), statistical, time-boxed.**
 - **Tools:**
@@ -962,3 +980,4 @@ Everything else (≈200 Python 2 files) stays untouched as legacy.
 - 2026-11-05: M9 P2: his three in-grasp servers' shells ported (`cpp/gait2017_in_grasp.cpp`); only gait_traj runs as committed (sd doesn't link, sd/dpt `c_tol` sizes rejected; toggles for P3); reachable hulls reconstructed from his 2017 workspace meshes; his loop converges on banana_0 with his C++ servers.
 - 2026-11-05: M9 P3: step-level provenance (his relocations = his final C++ server: 87 % of 620 steps at its median cost vs 16 % for his Python server) and loop validation (his C++ relocation + gait_traj servers converge on 9–14 of 20 starts per seed, his 12; 76 % per-loop agreement; sd/dpt with fixes 0–7). P4: the gait viewer plans a run with his loop and servers.
 - 2026-11-05: M9 P5: README (his gait loop, the viewer's planning), M10 recorded as later work; M9 done except the ppnf comparison.
+- 2026-11-05: M9 P2 closed: his ppnf fork's `evolve` and his 2017 snopt-interface C API match upstream ppnf and our shim, so the SNOPT path doesn't explain rr_const's need for the shift (his pagmo2 fork is the remaining unchecked piece). M9 done.
