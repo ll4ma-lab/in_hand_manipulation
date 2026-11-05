@@ -620,11 +620,37 @@ So the recorded runs came from his C++ relocation and in-grasp servers (F5). His
 - **Pins corrected:**
   - `pcl_mesh_tools` is pinned at 9e52e83, not 38abd65. His final sources call `check_collisions(r_poses, link_idx)`, `check_self_collisions` and `add_obj_cloud(file, pose)`, which first appear at 9e52e83 (2017-11-20); his October build used uncommitted checker code.
   - His gait problems need the 2017 `robot_kdl`: they call `getFKEigen` (29 times), which the vendored 2022 version lacks.
-- **libccd:** his install script cloned libccd master (Dec 2017) and built it with defaults, which libccd's CMake makes **single precision**. The env's `libccd-double` (needed by FCL) is the other variant; a single-precision build needs the libccd source.
+- [x] **libccd @5677d38, vendored and built single precision.** His install script cloned libccd master (Dec 2017) and built it with defaults, which libccd's CMake makes **single precision**. It is a hidden static library, so it never mixes with the env's `libccd-double` that FCL uses. `-DBALA2017_CCD_DOUBLE=ON` builds the other variant for P3.
+- [x] **His gait problems compile unmodified** from their original locations (`bala2017.cmake`, c3a8882): the relocation problem and both in-grasp problems. `cpp/third_party/bala2017/README.md` gives the pins and what the patches change.
 - **His final servers start from random points.**
   - The relocation server solves a single configuration (`t_steps = 1`; `Iterations limit 100`, `Linesearch tolerance 0.1`, `c_tol` 1e-2) from `pagmo::population pop{prob, 1u}`: one random individual within the finger's joint limits, unseeded.
   - Of the in-grasp candidates, `in_grasp_sd_server` (T = 1) seeds from the current joints and is deterministic. `in_grasp_gait_traj_server` (T = `req.T`) and `in_grasp_dpt_server` (T = 1) start from random populations (their `set_xf` is commented out).
-  - So his recorded relocation steps can't be reproduced step for step by any candidate, including the one that produced them. P3 needs a statistical comparison (asked).
+  - So his recorded relocation steps can't be reproduced step for step by any candidate, including the one that produced them. **P3 is statistical** (user's choice, 2026-11-05). It compares many seeded starts per step, plus loop-outcome statistics; the deterministic sd in-grasp server is checked exactly.
+- [x] **His relocation server** (`finger_gaiting_sd_server.cpp`):
+  - **Shell:** `cpp/gait2017_relocation.cpp` ports its ROS shell line by line. `main()` becomes the constructor, and `finger_gait_call()` becomes `plan(request, seed)`. `evaluate(request, x)` returns his problem's fitness at given joints.
+  - **Module:** `in_grasp._gait2017_relocation`.
+  - **Python:** `in_grasp.gait2017.RelocationService` registers it as `regrasp_planner/relocate_finger`, filling only `n_js` in the response, as his server did. `bala_gait.RELOCATION_SERVERS["cpp"]`.
+  - **Inputs:**
+    - the 2017 `allegro.urdf`;
+    - his hand convex-hull vertex clouds (`ll4ma_robots_description@a3f4eff`, byte-identical);
+    - the object cloud. YCB `nontextured.ply` stands in for his missing `vertices.ply`.
+  - **Seeds:** unseeded by default, as his was. A `seed` makes a server's calls reproducible.
+- **Findings:**
+  - **His final relocation problem has its constraints switched off.** His threshold `{0.02, -1.0}` makes `inEqConstraints` return zeros. It minimises |target − FK(q)| + 0.5·|FK(q) − FK(q₀)|, the second term counting only when the tip moves more than 2 cm. Its gradient is that of the squared distance (−2Jᵀe), so SNOPT often ends with INFO 3 or 31 (his method, kept). The object cloud and the contacts don't affect it.
+  - **His recorded relocations are this problem's optima.** Over the 620 relocation steps of his 20 runs, with 20 random starts each:
+    - his recorded joints score within 1e-4 of our median cost on 540 steps (87 %);
+    - they score within the range of our starts on 605;
+    - 3 score lower than our best, and 12 higher than our worst.
+
+    The joints themselves differ. A finger has 4 joints for a 3-D target, so the optimum is a curve, and the random start picks a point on it. A start comes within 1e-3 rad of his joints on 177 steps. P3 examines the 15 outliers.
+  - **A shell bug found while porting, fixed.** Copies of a `robotKDL` share FK/Jacobian solvers that reference the original's chains. When the original went out of scope before the solve, the index-finger FK read freed memory and returned zero. The shell now keeps it alive through the solve, as his function did. A test checks FK against PyKDL for every finger.
+- Tests: `tests/test_gait2017.py`:
+  - FK consistency for every finger;
+  - his recorded costs reached on banana_0;
+  - seeded reproducibility, with only the relocated finger moving;
+  - his loop with the C++ relocation server gets through the first round, then stops in his Python in-grasp server at T = 10.
+- [ ] His in-grasp shells: `in_grasp_sd_server` (T = 1, seeded from the current joints), `in_grasp_gait_traj_server` (T = `req.T`), and `in_grasp_dpt_server` (T = 1, with reconstructed `reachable_cvx` hulls, flagged).
+- [ ] His ppnf fork vs upstream ppnf and our shim; rr_const retested unshifted.
 
 **F5 groundwork (2026-11-04).**
 - **His 2017 C++ gait sources at HEAD are the run-era versions:**
@@ -798,6 +824,8 @@ Everything else (≈200 Python 2 files) stays untouched as legacy.
 | 2026-11-04 | M9 rev 2: deliver his final committed 2017 versions; time-boxed provenance search over a fixed candidate list; his older Python in-grasp planner → M10 | User's choices after the C++ provenance finding and the size of his 2017 stack |
 | 2026-11-05 | His Python files are vendored as `2to3(original@rev)` + committed patches, checked by a test that rebuilds the diffs; ROS replaced by an in-process stand-in keeping genpy's message and serialization contract and his run-era service definitions | Every change to his code is visible and reviewable; runtime behaviour at ROS boundaries (argument counts, type checks, copies) matches his |
 | 2026-11-05 | His defects are kept; `ros.SHELL_FIXES` (off by default) lets his Python servers past the two interface mismatches, never past bugs in his method code | Port as is; the toggles exist only so the provenance search can run them |
+| 2026-11-05 | P3 provenance comparison is statistical (many seeded starts per step, recorded cost vs the distribution, plus loop-outcome statistics), time-boxed; libccd single precision built from the user's clone | His final relocation and two of the in-grasp servers start SNOPT from a random point, so no candidate can reproduce his steps exactly |
+| 2026-11-05 | His C++ servers are seeded only when a seed is given (default: unseeded, as his) | Reproducible tests and search without changing his method |
 | 2026-11-02 | viser in-process (no middleware) | Purely kinematic, single process, simplest |
 | 2026-11-02 | Vendor ROS-stripped minimal copies of `ll4ma_kdl` / `ll4ma_opt_utils` pieces, recording upstream commits | Their catkin packaging can't be used without ROS; only ~5 files needed |
 | 2026-11-02 | Method `.cpp` files compiled unmodified from their original location | Single source of truth; fidelity |
@@ -846,3 +874,4 @@ Everything else (≈200 Python 2 files) stays untouched as legacy.
 - 2026-11-04: M9 F1: the M8 changes to his gait methods removed (contact_in_grasp, kinematic_relocation rewrite, gait.py, gait_bench.py). F2: per-variant SNOPT options as in his servers, SNOPT default; benchmark unchanged bit for bit; rr_const still needs the shift under SNOPT with his options.
 - 2026-11-04: M9 F3: pyOpt (madebr fork = 1.2.0 + Python 3 only, audited) built against SNOPT 7.5-1.4 by `scripts/build_pyopt.sh`; reproduces TP37 and his recorded SNOPT option block.
 - 2026-11-05: M9 P1: his Python gait code on Python 3 (`in_grasp.bala`, `bala_gait`), patch-checked provenance; reproduces every contact read of his loop; his committed Python servers can't run his loop (documented, tested).
+- 2026-11-05: M9 P2: his 2017 C++ stack vendored ROS-free (optimization_pkg, pcl_mesh_tools, robot_kdl, libccd single precision) and his gait problems compiled unmodified; his relocation server's shell ported (`in_grasp.gait2017`). His recorded relocations score this problem's optimum cost (87 % of 620 steps at our median, 605 within our range).

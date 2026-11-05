@@ -74,7 +74,8 @@ _O, _C, _K = "include/optimization_pkg", "include/pcl_mesh_tools", "include/ll4m
 MANIFEST += [
     ("ll4ma_opt_utils", "4936713", f"{_O}/{f}", f"cpp:{_O}/{f}")
     for f in ("debug.h", "problems/opt_problem.hpp", "problems/opt_problem_full.hpp",
-              "pagmo_opt/problems/trajectory_optimization.hpp", "pagmo_opt/problems/trajectory_optimization_full.hpp")
+              "pagmo_opt/problems/trajectory_optimization.hpp", "pagmo_opt/problems/trajectory_optimization_full.hpp",
+              "wrapper/pagmo_wrapper_full.hpp")
 ] + [
     ("ll4ma_collision_wrapper", "9e52e83", f, f"cpp:{f}")
     for f in (f"{_C}/debug.h", f"{_C}/collision_checker/convex_collision_checker.h",

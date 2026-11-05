@@ -15,7 +15,8 @@ his code by anything its patch doesn't show. After editing a copy, run
 | `ll4ma_kdl/` (`kdl_allegro_model`, `handModel`): what the relocation and contact servers import (`ll4ma_kdl/scripts` on `sys.path`) | `ll4ma_kdl` | 02a3440 (2017-03-31) | Current until 2018-03 |
 | `pykdl_utils/`, `hrl_geom/` (`KDLKinematics`, `kdl_tree_from_urdf_model`, `PoseConv`, `transformations`) | `hrl-kdl` (gt-ros-pkg) | d2f3bd1 (2017-06-16) | Current until 2018-04 |
 | `data/urlg_robots_description/urdf/allegro_right/allegro_hand_description_right.urdf` | `ll4ma_robots_description` (then `urlg_robots_description`) | e6c25aa (2018-01-06) | The kinematics (origins, axes, limits) are identical across the run window (2017-10 … 2018-01) |
-| `data/in_grasp_manipulation/urdf/allegro.urdf` | this repo | ddbda3c | The file his in-grasp model loads; 2019 changed only mesh package paths |
+| `data/in_grasp_manipulation/urdf/allegro.urdf` | this repo | ddbda3c | The file his in-grasp model loads; 2019 changed only mesh package paths. Also the URDF of his C++ servers (`in_grasp.gait2017`) |
+| `data/urlg_robots_description/meshes/allegro/convex_hull/vertices/*.ply` (7 hand convex-hull vertex clouds, byte-identical) | `ll4ma_robots_description` | a3f4eff (2017-06-11) | Unchanged until 2018-08 (f45812a added the BioTac tip). Read by his C++ servers' collision checker |
 
 The external clones are in `~/pkgs/bala_deps/` (`$BALA_DEPS`).
 

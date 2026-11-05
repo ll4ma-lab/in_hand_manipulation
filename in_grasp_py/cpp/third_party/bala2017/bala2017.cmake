@@ -71,3 +71,8 @@ else()
   set(_ccd_precision single)
 endif()
 message(STATUS "in_grasp: Bala's 2017 gait servers ON (PCL ${PCL_VERSION}, libccd ${_ccd_precision} precision)")
+
+# The ported service shells (cpp/gait2017_*.cpp), one per problem.
+add_library(gait2017_relocation STATIC ${CMAKE_CURRENT_SOURCE_DIR}/cpp/gait2017_relocation.cpp)
+target_include_directories(gait2017_relocation PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/cpp)
+target_link_libraries(gait2017_relocation PUBLIC bala2017_relocation_sd)

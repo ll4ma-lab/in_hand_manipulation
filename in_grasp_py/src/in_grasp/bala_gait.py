@@ -9,7 +9,8 @@ into ``out_dir``; :func:`load_record` reads it like his recorded runs (targets d
 Servers: ``"python"`` are his committed Python servers. As committed they can't answer his loop
 (``RelocateFingerKin`` gets 3 of 4 response fields; the in-grasp server reads ``f_index[i].data``
 and fails on ``linear_finger_poses`` at T = 10); ``in_grasp.bala.ros.SHELL_FIXES`` documents the
-toggles that get the first two past. His C++ servers are added with M9 P2.
+toggles that get the first two past. ``"cpp"`` are his final committed C++ servers
+(``in_grasp.gait2017``), which his recorded runs came from.
 """
 
 from __future__ import annotations
@@ -60,7 +61,14 @@ def start_python_in_grasp_server() -> None:
     ros.rospy.Service("in_hand/primitive/in_grasp_manipulation", ros.InGraspManipulationSd, planner.call)
 
 
-RELOCATION_SERVERS = {"python": start_python_relocation_server}
+def start_cpp_relocation_server(seed: int | None = None) -> None:
+    """finger_gaiting_sd_server's main() (in_grasp.gait2017)."""
+    from . import gait2017
+
+    gait2017.start_relocation_server(seed)
+
+
+RELOCATION_SERVERS = {"python": start_python_relocation_server, "cpp": start_cpp_relocation_server}
 IN_GRASP_SERVERS = {"python": start_python_in_grasp_server}
 
 
