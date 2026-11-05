@@ -127,6 +127,16 @@ def run_his_loop(
     return out_dir / f"{prefix}_{HIS_NAMES[obj]}_{index}.p"
 
 
+def plan_his_run(obj: str, index: int, relocation: str = "cpp", in_grasp: str = "cpp_gait_traj", **kwargs) -> GaitRun:
+    """His loop on a recorded run's start, in a temporary directory; its record (``run_his_loop``'s
+    keyword arguments pass through). His servers keep process-global state, so callers that stay
+    alive (the viewer) run this in a fresh process."""
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as out:
+        return load_record(run_his_loop(obj, index, Path(out), relocation, in_grasp, **kwargs), obj, index)
+
+
 def load_record(path: Path, obj: str, index: int) -> GaitRun:
     """A record written by his loop here, read like his recorded runs."""
     import pickle
@@ -135,4 +145,4 @@ def load_record(path: Path, obj: str, index: int) -> GaitRun:
         return parse_gait_record(pickle.load(f), obj, index)
 
 
-__all__ = ["run_his_loop", "load_record", "RUNS_DIR"]
+__all__ = ["run_his_loop", "plan_his_run", "load_record", "RUNS_DIR"]

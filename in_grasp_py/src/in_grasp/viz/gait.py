@@ -1,16 +1,23 @@
-"""Finger-gaiting viewer (MIGRATION.md M8 G5, M9).
+"""Finger-gaiting viewer (MIGRATION.md M8 G5, M9 P4).
 
 Plays one of Bala's recorded regrasp runs (``grasp_gaits/python/svd_r_*.p``): each finger
 relocating in turn, then the in-grasp move of the object, until every contact is within 1 cm of
 its target. The scene's world frame is ``palm_link``; the target contacts (fixed on the object)
-are green markers, the fingertips orange ones. Planning the same regrasp with the faithful port of
-his gait loop returns with M9 (F7).
+are green markers, the fingertips orange ones.
+
+"Plan this run" runs his gait loop (``in_grasp.bala_gait``) from the same start with the chosen
+servers: by default his final committed C++ relocation and gait_traj servers. As committed, his
+Python servers and his C++ sd/dpt servers fail; "Shell fixes" turns on the documented toggles that
+get them further. The plan runs in a separate process (his servers keep process-global state) and
+plays like a recorded run; "Show" switches between the two.
 """
 
 from __future__ import annotations
 
+import multiprocessing
 import threading
 import time
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from functools import lru_cache
 from types import SimpleNamespace
@@ -22,11 +29,14 @@ from scipy.spatial.transform import Rotation, Slerp
 
 from ..gait_data import GaitRun, available_gait_runs, load_gait_run
 from ..paths import ycb_root
-from .common import GREEN, HandScene, Player
+from .common import AMBER, GREEN, RED, HandScene, Player
 
 FINGER_NAMES = ("index", "middle", "ring", "thumb")
 TARGET_COLOR = (40, 180, 90)
 FRAMES_PER_SEGMENT = 20
+RELOCATION_CHOICES = ("cpp", "python")
+IN_GRASP_CHOICES = ("cpp_gait_traj", "cpp_sd", "cpp_dpt", "python")
+HULL_CHOICES = ("poisson", "voxel_0.9", "surviving")  # in_grasp.gait2017.HULL_RECIPES
 
 
 @dataclass
@@ -107,6 +117,24 @@ def error_table(errors: list[np.ndarray]) -> str:
     return "\n".join(rows) + "\n\nErrors in mm (contact to target), after each iteration's relocations."
 
 
+def plan_options(relocation: str, in_grasp: str, hulls: str, seed: int | None, shell_fixes: bool) -> dict:
+    """``plan_his_run`` keyword arguments for the viewer's choices."""
+    kwargs: dict = {}
+    if relocation == "cpp":
+        kwargs["relocation_options"] = {"seed": seed}
+    if in_grasp.startswith("cpp"):
+        fixes = {"c_tol_size": True, "f_dof": True} if shell_fixes and in_grasp != "cpp_gait_traj" else {}
+        kwargs["in_grasp_options"] = {"seed": seed, "hulls": hulls, "fixes": fixes}
+    if shell_fixes and "python" in (relocation, in_grasp):
+        kwargs["shell_fixes"] = {"fill_missing_response_fields": True, "f_index_as_int64": True}
+    return kwargs
+
+
+def run_summary(who: str, run: GaitRun) -> str:
+    return (f"{who}: **{'converged' if run.converged else 'not converged'}** after {run.iterations} iteration(s), "
+            f"{run.total_time:.0f} s, final errors {', '.join(f'{e * 1e3:.1f}' for e in run.final_errors)} mm")  # fmt: skip
+
+
 def gait_mesh_path(run: GaitRun, textured: bool = False):
     folder = ycb_root() / run.ycb_id / "google_16k"
     return folder / ("textured.obj" if textured and (folder / "textured.obj").exists() else "nontextured.stl")
@@ -128,7 +156,7 @@ def run_gait(host: str = "0.0.0.0", port: int = 8090, run: str | None = None, bl
     scene.goal_frame.visible = False
     hand = scene.hand
 
-    state: dict = {"run": None, "frames": None, "caption": None}
+    state: dict = {"run": None, "frames": None, "caption": None, "planned": {}, "planning": None, "pool": None}
     lock = threading.Lock()
     target_markers = [
         server.scene.add_icosphere(f"/targets/{f}", radius=0.005, color=TARGET_COLOR) for f in range(4)
@@ -153,6 +181,14 @@ def run_gait(host: str = "0.0.0.0", port: int = 8090, run: str | None = None, bl
         gui_caption = server.gui.add_markdown("")
         player = Player(server, show_frame, lambda: 1.0 / float(gui_fps.value), label="Frame")
         gui_fps = server.gui.add_slider("Playback FPS", min=5, max=60, step=1, initial_value=30)
+    with server.gui.add_folder("Plan"):
+        gui_relocation = server.gui.add_dropdown("Relocation", RELOCATION_CHOICES, initial_value="cpp")
+        gui_in_grasp = server.gui.add_dropdown("In-grasp", IN_GRASP_CHOICES, initial_value="cpp_gait_traj")
+        gui_hulls = server.gui.add_dropdown("Reachable hulls", HULL_CHOICES, initial_value="poisson")
+        gui_seed = server.gui.add_number("Seed (< 0: unseeded)", initial_value=0, step=1)
+        gui_fixes = server.gui.add_checkbox("Shell fixes", False)
+        gui_plan = server.gui.add_button("Plan this run")
+        gui_show = server.gui.add_dropdown("Show", ("Recorded", "Planned"), initial_value="Recorded")
     with server.gui.add_folder("Result"):
         gui_info = server.gui.add_markdown("")
     with server.gui.add_folder("Display"):
@@ -188,19 +224,68 @@ def run_gait(host: str = "0.0.0.0", port: int = 8090, run: str | None = None, bl
             mesh = gait_mesh_path(gait_run, textured=True)
             scene.set_object(f"gait:{gait_run.ycb_id}", np.eye(4), lambda: _load_mesh(str(mesh)))
         state["run"] = gait_run
-        bala = (
-            f"Bala's run: **{'converged' if gait_run.converged else 'not converged'}** after {gait_run.iterations} "
-            f"iteration(s), {gait_run.total_time:.0f} s, final errors "
-            f"{', '.join(f'{e * 1e3:.1f}' for e in gait_run.final_errors)} mm"
-        )
-        load_frames(recorded_frames(gait_run), f"**{label}**, finger order {gait_run.finger_order}  \n{bala}\n\n"
-                    + error_table(recorded_errors(gait_run)))  # fmt: skip
-        scene.set_status(f"Showing Bala's recorded {label}", GREEN)
+        bala = run_summary("Bala's run", gait_run)
+        header = f"**{label}**, finger order {gait_run.finger_order}  \n{bala}"
+        planned = state["planned"].get(label)
+        if gui_show.value == "Planned" and planned is not None:
+            how, run = planned
+            load_frames(recorded_frames(run), f"{header}  \n{run_summary(f'His loop with {how}', run)}\n\n"
+                        + error_table(recorded_errors(run)))  # fmt: skip
+            scene.set_status(f"Showing {label} planned with {how}", GREEN)
+        else:
+            load_frames(recorded_frames(gait_run), f"{header}\n\n" + error_table(recorded_errors(gait_run)))
+            if gui_show.value == "Planned":
+                scene.set_status(f"{label} hasn't been planned yet: Plan this run", AMBER)
+            else:
+                scene.set_status(f"Showing Bala's recorded {label}", GREEN)
+
+    def plan() -> None:
+        label = gui_run.value
+        obj, index = runs[label]
+        seed = int(gui_seed.value)
+        how = f"{gui_relocation.value} + {gui_in_grasp.value}" + (
+            f" ({gui_hulls.value} hulls)" if gui_in_grasp.value.startswith("cpp") else "") + (
+            ", shell fixes" if gui_fixes.value else "") + (f", seed {seed}" if seed >= 0 else ", unseeded")  # fmt: skip
+        kwargs = plan_options(gui_relocation.value, gui_in_grasp.value, gui_hulls.value, seed if seed >= 0 else None,
+                              gui_fixes.value)  # fmt: skip
+        if state["pool"] is None:
+            state["pool"] = ProcessPoolExecutor(1, mp_context=multiprocessing.get_context("spawn"))
+        from ..bala_gait import plan_his_run
+
+        gui_plan.disabled = True
+        scene.set_status(f"Planning {label} with his loop ({how})…", AMBER)
+        future = state["pool"].submit(plan_his_run, obj, index, gui_relocation.value, gui_in_grasp.value, **kwargs)
+        state["planning"] = future
+
+        def done(f) -> None:
+            gui_plan.disabled = False
+            try:
+                run = f.result()
+            except Exception as e:  # his servers fail as committed; show where
+                msg = f"{type(e).__name__}: {e}".strip().splitlines()
+                scene.set_status(f"His loop stopped on {label} ({how}): {' '.join(msg)[:300]}", RED)
+                return
+            state["planned"][label] = (how, run)
+            if gui_run.value == label:
+                if gui_show.value == "Planned":
+                    show_selection()
+                else:
+                    gui_show.value = "Planned"  # its callback shows it
+
+        future.add_done_callback(done)
 
     # ---------------- callbacks ----------------
     @gui_run.on_update
     def _(_) -> None:
         show_selection()
+
+    @gui_show.on_update
+    def _(_) -> None:
+        show_selection()
+
+    @gui_plan.on_click
+    def _(_) -> None:
+        plan()
 
     show_selection()
     if not block:
@@ -209,8 +294,10 @@ def run_gait(host: str = "0.0.0.0", port: int = 8090, run: str | None = None, bl
             scene=scene,
             state=state,
             player=player,
+            plan=plan,
             gui=SimpleNamespace(run=gui_run, caption=gui_caption, info=gui_info, step=player.gui_step,
-                                status=scene.gui_status),
+                                status=scene.gui_status, relocation=gui_relocation, in_grasp=gui_in_grasp,
+                                hulls=gui_hulls, seed=gui_seed, fixes=gui_fixes, plan=gui_plan, show=gui_show),
         )  # fmt: skip
     print(f"in_grasp gait viewer on http://localhost:{server.get_port()}")
     while True:

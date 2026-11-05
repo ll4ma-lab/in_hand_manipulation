@@ -1,6 +1,7 @@
 """The finger-gaiting viewer, headless (MIGRATION.md M8 G5, M9): his recorded runs as frames and
 the GUI's run control."""
 
+import time
 import urllib.request
 
 import numpy as np
@@ -60,3 +61,33 @@ def test_switching_runs(app):
     assert "finger order [3, 2, 1, 0]" in app.gui.info.content
     app.gui.run.value = "banana_0"
     assert app.state["run"].obj == "banana"
+
+
+def test_plan_options_map_the_gui_choices():
+    from in_grasp.viz.gait import plan_options
+
+    assert plan_options("cpp", "cpp_gait_traj", "poisson", 0, False) == {
+        "relocation_options": {"seed": 0}, "in_grasp_options": {"seed": 0, "hulls": "poisson", "fixes": {}}}
+    kw = plan_options("python", "cpp_sd", "voxel_0.9", None, True)
+    assert kw["in_grasp_options"]["fixes"] == {"c_tol_size": True, "f_dof": True}
+    assert kw["shell_fixes"] == {"fill_missing_response_fields": True, "f_index_as_int64": True}
+    assert "relocation_options" not in kw
+
+
+def test_plan_this_run_with_his_cpp_servers(app):
+    from in_grasp import gait2017
+
+    if not gait2017.available():
+        pytest.skip("his C++ gait servers not built, or no SNOPT")
+    app.gui.run.value = "banana_0"
+    app.plan()
+    app.state["planning"].result(timeout=300)
+    deadline = time.time() + 10
+    while app.gui.show.value != "Planned" and time.time() < deadline:
+        time.sleep(0.05)
+    how, run = app.state["planned"]["banana_0"]
+    assert how.startswith("cpp + cpp_gait_traj (poisson hulls)") and run.converged
+    assert "His loop with cpp + cpp_gait_traj" in app.gui.info.content
+    assert GREEN in app.gui.status.content
+    app.gui.show.value = "Recorded"
+    assert "His loop with" not in app.gui.info.content
