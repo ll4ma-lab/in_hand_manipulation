@@ -1,0 +1,102 @@
+--- a/ll4ma_collision_wrapper@9e52e83/include/pcl_mesh_tools/collision_checker/convex_collision_checker.h
++++ b/include/pcl_mesh_tools/collision_checker/convex_collision_checker.h
+@@ -1,7 +1,7 @@
+ // Computes signed distance between two convex meshes.
+ #define COLLISION_H
+ // debug header:
+-#include "debug.h"
++#include <pcl_mesh_tools/debug.h>  // [port] made absolute
+ 
+ #include<iostream>
+ 
+@@ -16,19 +16,19 @@
+ // collision checking object template:
+ #include "collision_obj_template.h"
+ 
+-#include <ros/ros.h>
+-#include <pcl_ros/point_cloud.h>
++// [port] ROS removed: #include <ros/ros.h>
++// [port] ROS removed: #include <pcl_ros/point_cloud.h>
+ #include <pcl/point_types.h>
+ // ROS service for collision checking
+-#include <pcl_mesh_tools/collision_checker_msg.h>
++// [port] ROS removed: #include <pcl_mesh_tools/collision_checker_msg.h>
+ // ROS service for updating env pointcloud flag
+-#include <pcl_mesh_tools/update_env.h>
++// [port] ROS removed: #include <pcl_mesh_tools/update_env.h>
+ 
+ // ros tf:
+-#include <tf/transform_listener.h>
++// [port] ROS removed: #include <tf/transform_listener.h>
+ 
+ // Grasp object service:
+-#include <point_cloud_segmentation/SegmentGraspObject.h>
++// [port] ROS removed: #include <point_cloud_segmentation/SegmentGraspObject.h>
+ // vectors and matrices
+ using namespace Eigen;
+ // string, cout..
+@@ -53,7 +53,7 @@
+   bool add_obj_cloud(string);
+   bool add_obj_cloud(string,vector<double> pose);
+ 
+-  bool add_obj_cloud(ros::ServiceClient&);
++  // [port] ROS removed: bool add_obj_cloud(ros::ServiceClient&);
+   //void clear_coll_objects();
+ 
+   // Load robot tf
+@@ -105,19 +105,19 @@
+   //void support_convex(const void *_obj, const ccd_vec3_t *dir_, ccd_vec3_t *vec);
+ 
+   // View environment objects:
+-  void view_env_objects(int);
++  // [port] PCL visualizer removed: void view_env_objects(int);
+   // publish to ros
+-  void publish_env_objects(int,int,char**);
+-  void publish_env_objects(int, ros::Publisher&);
++  // [port] ROS removed: void publish_env_objects(int,int,char**);
++  // [port] ROS removed: void publish_env_objects(int, ros::Publisher&);
+   void publish_robot_objects();
+-  void create_publisher(ros::NodeHandle);
+-  bool debug_robot_viz(pcl_mesh_tools::collision_checker_msg::Request&,pcl_mesh_tools::collision_checker_msg::Response&);
++  // [port] ROS removed: void create_publisher(ros::NodeHandle);
++  // [port] ROS removed: bool debug_robot_viz(pcl_mesh_tools::collision_checker_msg::Request&,pcl_mesh_tools::collision_checker_msg::Response&);
+   // ros service for collision checking
+-  bool check_collisions(pcl_mesh_tools::collision_checker_msg::Request&,pcl_mesh_tools::collision_checker_msg::Response&);
++  // [port] ROS removed: bool check_collisions(pcl_mesh_tools::collision_checker_msg::Request&,pcl_mesh_tools::collision_checker_msg::Response&);
+ 
+   // ros service for updating env with pointcloud from topic:
+-  bool update_env_cloud(pcl_mesh_tools::update_env::Request& ,pcl_mesh_tools::update_env::Response&);
+- void pcl_callback(sensor_msgs::PointCloud2 );
++  // [port] ROS removed: bool update_env_cloud(pcl_mesh_tools::update_env::Request& ,pcl_mesh_tools::update_env::Response&);
++ // [port] ROS removed: void pcl_callback(sensor_msgs::PointCloud2 );
+ 
+   ccd_real_t _ccdDist(const void*, const void*,const ccd_t*,ccd_simplex_t*,ccd_vec3_t*, ccd_vec3_t*);
+   ccd_real_t simplexReduceToTriangle(ccd_simplex_t*,ccd_real_t,ccd_vec3_t*);
+@@ -134,15 +134,15 @@
+   void tripleCross(const ccd_vec3_t*, const ccd_vec3_t*,const ccd_vec3_t*, ccd_vec3_t*);
+ 
+   // This is stupid, find another way to send publishers and listeners
+-  ros::Publisher pub_;
+-  tf::TransformListener* tf_listen;
++  // [port] ROS removed: ros::Publisher pub_;
++  // [port] ROS removed: tf::TransformListener* tf_listen;
+   
+   vector<obj_t> _robot_coll_objects;
+   mutable vector<vector<double>> _link_poses;// [x y z wx wy wz ww] position , quaternion
+   // libccd 
+   ccd_t ccd;
+   int min_env_size;// for filtering
+-  ros::ServiceClient gd_client; 
++  // [port] ROS removed: ros::ServiceClient gd_client; 
+  private:
+   //mutable ccd_real_t depth;
+   // mutable ccd_vec3_t dir, point_pos,dir_,dir_c;
+@@ -171,7 +171,7 @@
+   obj_t _obj_temp;
+ 
+   
+-  ros::Publisher pub;//=nh.advertise<pcl::PointCloud<PointXYZRGB>>("/collision_checker/robot_links",1);
++  // [port] ROS removed: ros::Publisher pub;//=nh.advertise<pcl::PointCloud<PointXYZRGB>>("/collision_checker/robot_links",1);
+ 
+   
+ };

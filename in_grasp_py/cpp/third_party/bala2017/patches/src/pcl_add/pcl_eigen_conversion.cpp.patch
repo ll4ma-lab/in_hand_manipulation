@@ -1,0 +1,20 @@
+--- a/ll4ma_collision_wrapper@9e52e83/src/pcl_add/pcl_eigen_conversion.cpp
++++ b/src/pcl_add/pcl_eigen_conversion.cpp
+@@ -1,4 +1,4 @@
+-#include "pcl_add/pcl_eigen_conversion.h"
++#include <pcl_mesh_tools/pcl_add/pcl_eigen_conversion.h>  // [port] made absolute
+ 
+ 
+ 
+@@ -157,9 +157,11 @@
+  
+ }
+ 
++#if 0  // [port] ROS tf transform removed
+ void pclEigen::transform_pointcloud(PointCloud<PointXYZ>::Ptr cloud, string target_frame,tf::TransformListener &tf_listener)
+ {
+ 
+   pcl_ros::transformPointCloud(target_frame,*cloud,*cloud,tf_listener);
+ 
+ }
++#endif

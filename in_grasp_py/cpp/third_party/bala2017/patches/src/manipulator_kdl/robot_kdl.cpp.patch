@@ -1,0 +1,27 @@
+--- a/ll4ma_kdl@990f089/src/manipulator_kdl/robot_kdl.cpp
++++ b/src/manipulator_kdl/robot_kdl.cpp
+@@ -13,7 +13,7 @@
+  */
+ // This function generates a kdl chain and has functions from KDL
+ 
+-#include "robot_kdl.h"
++#include <ll4ma_kdl/manipulator_kdl/robot_kdl.h>  // [port] made absolute
+ 
+ 
+ 
+@@ -22,6 +22,7 @@
+ robotKDL::robotKDL()
+ {
+ }
++#if 0  // [port] ros::NodeHandle constructor removed (no parameter server)
+ robotKDL::robotKDL(string robot_desc_param,ros::NodeHandle &n,vector<string> base_names,vector<string> EE_names,
+                    std::vector<double> grav_vector)
+ {
+@@ -74,6 +75,7 @@
+ }
+ 
+ 
++#endif
+ robotKDL::robotKDL(string file_name,vector<string> base_names,vector<string> EE_names,
+                    std::vector<double> grav_vector)
+ {

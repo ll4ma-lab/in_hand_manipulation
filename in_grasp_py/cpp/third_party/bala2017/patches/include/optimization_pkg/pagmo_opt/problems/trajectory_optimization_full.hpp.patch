@@ -1,0 +1,14 @@
+--- a/ll4ma_opt_utils@4936713/include/optimization_pkg/pagmo_opt/problems/trajectory_optimization_full.hpp
++++ b/include/optimization_pkg/pagmo_opt/problems/trajectory_optimization_full.hpp
+@@ -9,8 +9,10 @@
+ #include <pagmo/io.hpp>
+ #include <pagmo/problem.hpp>
+ #include <pagmo/types.hpp>
+-#include "optimization_pkg/problems/opt_problem.hpp"
++#include "optimization_pkg/problems/opt_problem_full.hpp"  // [port] the declaration his problem files are compiled with (his build mixed in the layout-identical opt_problem.hpp)
++#ifdef IN_GRASP_WITH_SNOPT  // [port] the include is unused here; SNOPT is optional in this build
+ #include <pagmo_plugins_nonfree/snopt7.hpp>
++#endif
+ 
+ namespace pagmo
+ {

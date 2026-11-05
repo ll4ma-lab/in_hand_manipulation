@@ -1,0 +1,41 @@
+--- a/ll4ma_collision_wrapper@9e52e83/include/pcl_mesh_tools/pcl_add/pcl_eigen_conversion.h
++++ b/include/pcl_mesh_tools/pcl_add/pcl_eigen_conversion.h
+@@ -1,12 +1,12 @@
+ // Contains simple functions to convert pcl data to eigen
+ 
+ // debug header:
+-#include "debug.h"
++#include <pcl_mesh_tools/debug.h>  // [port] made absolute
+ 
+ #include<iostream>
+ 
+ // Pcl library headers:
+-#include <pcl/visualization/pcl_visualizer.h>
++// [port] PCL visualizer removed (unused here): #include <pcl/visualization/pcl_visualizer.h>
+ #include <pcl/filters/voxel_grid.h>
+ #include <pcl/filters/passthrough.h>
+ #include <pcl/filters/conditional_removal.h>
+@@ -22,11 +22,11 @@
+ #include "convexdecomp.hpp"
+ 
+ // pcl_ros header:
+-#include <pcl_ros/point_cloud.h>
+-#include <pcl_ros/transforms.h>
++// [port] ROS removed: #include <pcl_ros/point_cloud.h>
++// [port] ROS removed: #include <pcl_ros/transforms.h>
+ 
+ // ros tf:
+-#include <tf/transform_listener.h>
++// [port] ROS removed: #include <tf/transform_listener.h>
+ 
+ using namespace Eigen;
+ using namespace std;
+@@ -51,7 +51,7 @@
+   void downsample_cloud(PointCloud<pcl::PointXYZ>::Ptr,float);
+ 
+   // transform pointcloud to a different frame:
+-  void transform_pointcloud(PointCloud<PointXYZ>::Ptr, string,tf::TransformListener&);
++  // [port] ROS removed: void transform_pointcloud(PointCloud<PointXYZ>::Ptr, string,tf::TransformListener&);
+ 
+   // Remove points out of the bounding box:
+   void bound_cloud(PointCloud<PointXYZ>::Ptr,vector<float>,vector<float>);

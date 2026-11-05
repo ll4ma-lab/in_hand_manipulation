@@ -1,0 +1,81 @@
+--- a/ll4ma_collision_wrapper@9e52e83/src/collision_checker/convex_collision_checker.cpp
++++ b/src/collision_checker/convex_collision_checker.cpp
+@@ -1,14 +1,16 @@
+-#include "collision_checker/convex_collision_checker.h"
++#include <pcl_mesh_tools/collision_checker/convex_collision_checker.h>  // [port] made absolute
+ 
+ collisionChecker::collisionChecker()
+ {
+   _pcl_eigen.init();
+ }
+ 
++#if 0  // [port] ROS publisher setup
+ void collisionChecker::create_publisher(ros::NodeHandle nh)
+ {
+   pub=nh.advertise<pcl::PointCloud<PointXYZRGB>>("/collision_checker/robot_links",1);
+ }
++#endif
+ void collisionChecker::load_robot_meshes(vector<string> file_names)
+ { 
+ 
+@@ -241,7 +243,7 @@
+ 	}
+     }
+   cerr<<"Total collision objects: "<<_env_coll_objects.size()<<endl;
+-  publish_env_objects(-1,pub_);
++  // [port] rviz publishing removed: publish_env_objects(-1,pub_);
+   
+ }
+ void collisionChecker::update_env_pose(vector<double> pose)
+@@ -397,6 +399,7 @@
+ }
+ 
+ // Pointcloud subscriber:
++#if 0  // [port] ROS point cloud callback
+ void collisionChecker::pcl_callback(sensor_msgs::PointCloud2 input_pcl)
+ {
+ 
+@@ -409,6 +412,7 @@
+ 
+ 
+ }
++#endif
+ void collisionChecker::initialize_robot_env_state(int DOF,vector<string>& robot_file_names,string pcd_file_name)
+ {
+   _pcl_eigen.init();
+@@ -677,6 +681,7 @@
+ }
+ 
+ 
++#if 0  // [port] PCL visualizer, rviz publishing, ROS services and the segmentation-service client (view_env_objects .. add_obj_cloud(ros::ServiceClient&))
+ void collisionChecker::view_env_objects(int obj_number)
+ {
+   // Start pcl viewer:
+@@ -1071,7 +1076,7 @@
+   compute_convex_decomp(0.01);
+ 
+   // Visualize pointcloud:
+-  publish_env_objects(-1,pub_);
++  // [port] rviz publishing removed: publish_env_objects(-1,pub_);
+   #ifdef DEBUG
+   cerr<<"HACD computation took: "<<endl;
+   #endif
+@@ -1137,6 +1142,9 @@
+   return true;
+ 
+ }
++#endif
++void collisionChecker::publish_robot_objects() {}  // [port] published the robot's link clouds to rviz; called by his problems
++
+ bool collisionChecker::add_obj_cloud(string file_name)
+ {
+   // load cloud from file:
+@@ -1220,7 +1228,7 @@
+   #endif
+   create_env_coll_objects();
+   // Visualize pointcloud:
+-  publish_env_objects(-1,pub_);
++  // [port] rviz publishing removed: publish_env_objects(-1,pub_);
+   
+   // Return true
+ 

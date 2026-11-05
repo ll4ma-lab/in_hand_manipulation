@@ -26,7 +26,7 @@ is to run it from Python 3 and drive interactive [viser](https://viser.studio) d
 | M6 Polish | **done** | 1–2 d | Quickstart README, `in-grasp-demo` / `in-grasp-bench`, known limitations, tag `in-grasp-py-v0.1` |
 | M7 Object placement in the viewers | **done** | ~1 d | Per-grasp fit of each YCB mesh in Bala's object frame: contacts on the surface (≤ 0.25 mm), no hand penetration |
 | M8 Finger gaiting | **superseded by M9** (audit 2026-11-04) | ~2–3 wk | G1/G2 (his 2018 relocation + collision) kept; G3/G4 removed: they changed his methods and were validated against misread data |
-| M9 Faithful gait port | in progress (F0–F3, P1 done; P2 next) | ~2–3 wk | Port his 2017 gait code as is: Python 3 copies of his Python (on pyOpt + his SNOPT build), his C++ servers compiled unmodified; establish which produced his recorded runs |
+| M9 Faithful gait port | in progress (F0–F3, P1 done; P2 in progress) | ~2–3 wk | Port his 2017 gait code as is: Python 3 copies of his Python (on pyOpt + his SNOPT build), his C++ servers compiled unmodified; establish which produced his recorded runs |
 
 Rough total: 2.5–4 weeks for one developer.
 
@@ -610,6 +610,21 @@ So the recorded runs came from his C++ relocation and in-grasp servers (F5). His
   - **His Python in-grasp server can't either.** It reads `f_index[i].data` of an `int16[]`; with the `f_index_as_int64` shell fix it fails on his `linear_finger_poses` at his loop's T = 10, and runs only at T = 1. So his loop can't complete with his committed Python servers (tested).
   - His `rigid_transform` returns a quaternion with squared norm 1.0016 for banana_0's first in-grasp step: his SVD fit, kept.
 - Tests: `tests/test_bala_port.py` (provenance check, no real ROS imports, the stand-in's genpy/serialization contract, contact reproduction, his servers' documented failures).
+
+**P2 His final committed 2017 C++ gait servers: in progress (2026-11-05).**
+- [x] **Dependencies vendored ROS-free** under `cpp/third_party/bala2017/`, with the same patch-checked provenance as P1 (`bala/vendor.py` covers the C++ files):
+  - **`optimization_pkg` @4936713:** problem and wrapper headers; `trajectory_optimization_full.hpp` now includes the `opt_problem_full.hpp` declaration his problem files compile with.
+  - **`pcl_mesh_tools` @9e52e83:** the libccd convex checker and its PCL helpers. ROS services, publishers, tf, the segmentation client and the PCL viewer are disabled with `#if 0`; rviz publishing is commented out, and `publish_robot_objects`, which his problems call, is a no-op.
+  - **`robot_kdl` @990f089:** tf → `ll4ma_compat`; the `NodeHandle` constructor disabled.
+  - PCL 1.15 (conda-forge) added to the env.
+- **Pins corrected:**
+  - `pcl_mesh_tools` is pinned at 9e52e83, not 38abd65. His final sources call `check_collisions(r_poses, link_idx)`, `check_self_collisions` and `add_obj_cloud(file, pose)`, which first appear at 9e52e83 (2017-11-20); his October build used uncommitted checker code.
+  - His gait problems need the 2017 `robot_kdl`: they call `getFKEigen` (29 times), which the vendored 2022 version lacks.
+- **libccd:** his install script cloned libccd master (Dec 2017) and built it with defaults, which libccd's CMake makes **single precision**. The env's `libccd-double` (needed by FCL) is the other variant; a single-precision build needs the libccd source.
+- **His final servers start from random points.**
+  - The relocation server solves a single configuration (`t_steps = 1`; `Iterations limit 100`, `Linesearch tolerance 0.1`, `c_tol` 1e-2) from `pagmo::population pop{prob, 1u}`: one random individual within the finger's joint limits, unseeded.
+  - Of the in-grasp candidates, `in_grasp_sd_server` (T = 1) seeds from the current joints and is deterministic. `in_grasp_gait_traj_server` (T = `req.T`) and `in_grasp_dpt_server` (T = 1) start from random populations (their `set_xf` is commented out).
+  - So his recorded relocation steps can't be reproduced step for step by any candidate, including the one that produced them. P3 needs a statistical comparison (asked).
 
 **F5 groundwork (2026-11-04).**
 - **His 2017 C++ gait sources at HEAD are the run-era versions:**

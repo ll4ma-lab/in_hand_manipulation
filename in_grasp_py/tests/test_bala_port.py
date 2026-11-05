@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from in_grasp.bala import ros
-from in_grasp.bala.vendor import HERE, MANIFEST, check
+from in_grasp.bala.vendor import HERE, MANIFEST, check, copy_path
 from in_grasp.gait_data import available_gait_runs, gait_input_path, gait_run_path, load_gait_run
 
 pytest.importorskip("PyKDL", reason="PyKDL (python-orocos-kdl) not installed")
@@ -46,7 +46,15 @@ def test_no_real_ros_imports():
     pattern = re.compile(r"^\s*(import (rospy|rospkg|roslib|genpy)\b|from (rospy|rospkg|genpy)\b|from \w+_msgs\.msg import"
                          r"|from \w+\.srv import)", re.M)  # fmt: skip
     for _, _, _, dest in MANIFEST:
-        assert not pattern.search((HERE / dest).read_text()), dest
+        if not dest.startswith("cpp:"):
+            assert not pattern.search((HERE / dest).read_text()), dest
+
+
+def test_no_ros_includes_in_his_vendored_cpp():
+    include = re.compile(r"^\s*#\s*include\s*[<\"](ros/|tf/|pcl_ros/|eigen_conversions/|urdf/model|\w+_msgs/|pcl_mesh_tools/(collision_checker_msg|update_env)|point_cloud_segmentation/)", re.M)
+    for entry in MANIFEST:
+        if entry[3].startswith("cpp:"):
+            assert not include.search(copy_path(entry).read_text()), entry[3]
 
 
 # ---------------- the ROS stand-in ----------------

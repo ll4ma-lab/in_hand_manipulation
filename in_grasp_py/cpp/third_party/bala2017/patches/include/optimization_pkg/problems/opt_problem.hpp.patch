@@ -1,0 +1,8 @@
+--- a/ll4ma_opt_utils@4936713/include/optimization_pkg/problems/opt_problem.hpp
++++ b/include/optimization_pkg/problems/opt_problem.hpp
+@@ -1,4 +1,4 @@
+-#include "debug.h"
++#include "optimization_pkg/debug.h"  // [port] made absolute, as in opt_problem_full.hpp
+ #include <iostream>
+ 
+ 

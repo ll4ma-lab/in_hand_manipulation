@@ -30,6 +30,8 @@ dependencies:
   # Bala's Python gait code (M9, in_grasp.bala): PyKDL matching orocos-kdl; pyOpt is built by
   # scripts/build_pyopt.sh against the SNOPT source
   - python-orocos-kdl
+  # Bala's 2017 C++ gait servers (M9 P2): his pcl_mesh_tools collision checker
+  - pcl
   # python
   - numpy
   - scipy

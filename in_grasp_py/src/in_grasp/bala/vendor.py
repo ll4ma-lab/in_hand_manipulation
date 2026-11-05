@@ -1,9 +1,11 @@
-"""Provenance of the vendored copies of Bala's Python 2 code (MIGRATION.md M9 P1).
+"""Provenance of the vendored copies of Bala's code (MIGRATION.md M9 P1, P2).
 
-Every file in this package that comes from his code is ``2to3(original at its pinned revision)``
-plus the changes recorded in ``patches/<file>.patch``, a unified diff that is regenerated from the
-edited copy and committed. ``check()`` (``tests/test_bala_provenance.py``) recomputes each diff from
-the original source and fails if a copy contains any change its patch doesn't show.
+Every vendored file is its original at a pinned revision (``2to3``-converted for his Python 2 files)
+plus the changes recorded in a committed patch, a unified diff regenerated from the edited copy:
+``patches/<file>.patch`` for the Python copies in this package, and
+``cpp/third_party/bala2017/patches/<file>.patch`` for his 2017 C++ dependencies. ``check()``
+(``tests/test_bala_port.py``) recomputes each diff from the original source and fails if a copy
+contains any change its patch doesn't show.
 
     python -m in_grasp.bala.vendor init FILE...   # write 2to3(original) as the starting copy
     python -m in_grasp.bala.vendor update         # regenerate every patch from the edited copies
@@ -25,9 +27,10 @@ from pathlib import Path
 from ..paths import REPO_ROOT
 
 HERE = Path(__file__).resolve().parent
-PATCHES = HERE / "patches"
+CPP = REPO_ROOT / "in_grasp_py" / "cpp" / "third_party" / "bala2017"
 DEPS = Path(os.environ.get("BALA_DEPS", Path.home() / "pkgs" / "bala_deps"))
-REPOS = {"repo": REPO_ROOT, "ll4ma_kdl": DEPS / "ll4ma_kdl", "hrl-kdl": DEPS / "hrl-kdl"}
+REPOS = {"repo": REPO_ROOT, "ll4ma_kdl": DEPS / "ll4ma_kdl", "hrl-kdl": DEPS / "hrl-kdl",
+         "ll4ma_opt_utils": DEPS / "ll4ma_opt_utils", "ll4ma_collision_wrapper": DEPS / "ll4ma_collision_wrapper"}  # fmt: skip
 
 # (repo, revision, source path, copy relative to this package). Revisions: ddbda3c is the commit
 # that added his recorded runs (his files are unchanged since, except where noted in
@@ -62,6 +65,26 @@ MANIFEST = [
     ("hrl-kdl", "d2f3bd1", "hrl_geom/src/hrl_geom/transformations.py", "hrl_geom/transformations.py"),
     ("hrl-kdl", "d2f3bd1", "hrl_geom/src/hrl_geom/pose_converter.py", "hrl_geom/pose_converter.py"),
 ]  # fmt: skip
+# His 2017 C++ dependencies (destinations under cpp/third_party/bala2017). optimization_pkg =
+# ll4ma_opt_utils@4936713, the last revision with the wrappers his servers include; pcl_mesh_tools =
+# ll4ma_collision_wrapper@9e52e83, the first revision with the checker API his final sources call;
+# robot_kdl = ll4ma_kdl@990f089, current at his relocation sources' last commit (has getFKEigen).
+_O, _C, _K = "include/optimization_pkg", "include/pcl_mesh_tools", "include/ll4ma_kdl/manipulator_kdl"
+MANIFEST += [
+    ("ll4ma_opt_utils", "4936713", f"{_O}/{f}", f"cpp:{_O}/{f}")
+    for f in ("debug.h", "problems/opt_problem.hpp", "problems/opt_problem_full.hpp",
+              "pagmo_opt/problems/trajectory_optimization.hpp", "pagmo_opt/problems/trajectory_optimization_full.hpp")
+] + [
+    ("ll4ma_collision_wrapper", "9e52e83", f, f"cpp:{f}")
+    for f in (f"{_C}/debug.h", f"{_C}/collision_checker/convex_collision_checker.h",
+              f"{_C}/collision_checker/collision_obj_template.h", f"{_C}/pcl_add/pcl_eigen_conversion.h",
+              f"{_C}/pcl_add/convexdecomp.hpp", f"{_C}/pcl_add/sphere_sampling.hpp",
+              "src/collision_checker/convex_collision_checker.cpp", "src/pcl_add/pcl_eigen_conversion.cpp",
+              "src/pcl_add/convexdecomp.cpp", "src/pcl_add/sphere_sampling.cpp")
+] + [
+    ("ll4ma_kdl", "990f089", f, f"cpp:{f}")
+    for f in ("include/ll4ma_kdl/debug.h", f"{_K}/robot_kdl.h", "src/manipulator_kdl/robot_kdl.cpp")
+]  # fmt: skip
 
 
 def original(repo: str, rev: str, path: str) -> str:
@@ -85,19 +108,27 @@ def to_py3(source: str, name: str) -> str:
 
 def baseline(entry) -> str:
     repo, rev, path, dest = entry
-    return to_py3(original(repo, rev, path), path)
+    source = original(repo, rev, path)
+    return to_py3(source, path) if path.endswith(".py") else source
+
+
+def copy_path(entry) -> Path:
+    dest = entry[3]
+    return CPP / dest[4:] if dest.startswith("cpp:") else HERE / dest
 
 
 def diff(entry) -> str:
     repo, rev, path, dest = entry
-    copy = (HERE / dest).read_text()
+    copy = copy_path(entry).read_text()
     lines = difflib.unified_diff(baseline(entry).splitlines(keepends=True), copy.splitlines(keepends=True),
-                                 fromfile=f"a/{repo}@{rev}/{path} (2to3)", tofile=f"b/{dest}")  # fmt: skip
+                                 fromfile=f"a/{repo}@{rev}/{path}" + (" (2to3)" if path.endswith(".py") else ""),
+                                 tofile=f"b/{dest.removeprefix('cpp:')}")  # fmt: skip
     return "".join(lines)
 
 
 def patch_path(entry) -> Path:
-    return PATCHES / (entry[3] + ".patch")
+    dest = entry[3]
+    return CPP / "patches" / (dest[4:] + ".patch") if dest.startswith("cpp:") else HERE / "patches" / (dest + ".patch")
 
 
 def available(entry) -> bool:
@@ -111,7 +142,7 @@ def check() -> list[str]:
         if not available(entry):
             continue
         p = patch_path(entry)
-        if not (HERE / entry[3]).exists() or not p.exists() or diff(entry) != p.read_text():
+        if not copy_path(entry).exists() or not p.exists() or diff(entry) != p.read_text():
             bad.append(entry[3])
     return bad
 
@@ -121,13 +152,13 @@ def main(argv: list[str]) -> int:
     by_dest = {e[3]: e for e in MANIFEST}
     if cmd == "init":
         for dest in args:
-            out = HERE / dest
+            out = copy_path(by_dest[dest])
             out.parent.mkdir(parents=True, exist_ok=True)
             out.write_text(baseline(by_dest[dest]))
             print("wrote", out)
     elif cmd == "update":
         for entry in MANIFEST:
-            if available(entry) and (HERE / entry[3]).exists():
+            if available(entry) and copy_path(entry).exists():
                 p = patch_path(entry)
                 p.parent.mkdir(parents=True, exist_ok=True)
                 p.write_text(diff(entry))

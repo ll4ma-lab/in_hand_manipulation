@@ -1,0 +1,14 @@
+--- a/ll4ma_collision_wrapper@9e52e83/src/pcl_add/convexdecomp.cpp
++++ b/src/pcl_add/convexdecomp.cpp
+@@ -6,9 +6,9 @@
+ #include <queue>
+ #include <boost/foreach.hpp>
+ #include <pcl/kdtree/kdtree_flann.h>
+-#include "pcl_add/sphere_sampling.hpp"
++#include <pcl_mesh_tools/pcl_add/sphere_sampling.hpp>  // [port] made absolute
+ #include <iostream>
+-#include "pcl_add/convexdecomp.hpp"
++#include <pcl_mesh_tools/pcl_add/convexdecomp.hpp>  // [port] made absolute
+ using namespace pcl;
+ using namespace Eigen;
+ using namespace std;

@@ -1,0 +1,42 @@
+--- a/ll4ma_kdl@990f089/include/ll4ma_kdl/manipulator_kdl/robot_kdl.h
++++ b/include/ll4ma_kdl/manipulator_kdl/robot_kdl.h
+@@ -12,13 +12,13 @@
+  * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+  */
+ 
+-#include "debug.h"
++#include <ll4ma_kdl/debug.h>  // [port] made absolute
+ #include<iostream>
+ 
+ 
+ // ros
+-#include<ros/ros.h>
+-#include <tf/transform_datatypes.h>
++// [port] ROS-free replacements for tf::Matrix3x3 / tf::Quaternion, tf::twistKDLToEigen and ROS_ERROR
++#include <ll4ma_compat/tf_matrix.hpp>
+ // headers from kdl
+ #include <kdl/chain.hpp>
+ #include <kdl/chainfksolver.hpp>
+@@ -31,10 +31,9 @@
+ // Eigen library for vectors and matrices:
+ #include <Eigen/Dense>
+ #include <Eigen/Geometry>
+-#include <eigen_conversions/eigen_kdl.h>
+-#include <eigen_conversions/eigen_msg.h>
++// [port] eigen_conversions: tf::twistKDLToEigen comes from ll4ma_compat/tf_matrix.hpp
+ // urdf parser:
+-#include <urdf/model.h>
++#include <ll4ma_compat/urdf_model.hpp>  // [port] urdf::Model on urdfdom
+ 
+ // string, cout..
+ using namespace std;
+@@ -47,8 +46,7 @@
+     // Constructor to load a tree and chains from file:
+     robotKDL();
+ 
+-    robotKDL(string ros_param_name,ros::NodeHandle &n,vector<string> base_names,vector<string> EE_names,
+-             std::vector<double> grav_vector);
++    // [port] the ros::NodeHandle constructor (robot description from the parameter server) is removed
+ 
+     robotKDL(string,vector<string>,vector<string>,vector<double>);
+     robotKDL(string,vector<string>,vector<string>,vector<string>,vector<double>);

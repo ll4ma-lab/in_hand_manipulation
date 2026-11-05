@@ -1,0 +1,52 @@
+#include "optimization_pkg/debug.h"  // [port] made absolute, as in opt_problem_full.hpp
+#include <iostream>
+
+
+#include <ll4ma_kdl/manipulator_kdl/robot_kdl.h>
+#include <pcl_mesh_tools/collision_checker/convex_collision_checker.h>
+
+// Eigen library for vectors and matrices:
+#include <Eigen/Dense>
+#include <Eigen/Geometry>
+
+#include <vector>
+
+using namespace std;
+namespace opt_problems
+{
+  class optProblem
+  {
+  public:
+    // constructor
+    optProblem(int dummy);// dummy since pagmo requires default values for variables
+    optProblem(int time_steps,manipulator_kdl::robotKDL robot_kdl, vector<vector<double>> data_arr,vector<double> vel_limits,vector<double> init_joint_angles);
+    
+    optProblem(int time_steps,manipulator_kdl::robotKDL robot_kdl, vector<vector<double>> data_arr,vector<Eigen::MatrixXd> data_mats, vector<double> vel_limits,vector<double> init_joint_angles);
+
+    optProblem(int time_steps,manipulator_kdl::robotKDL robot_kdl,collisionChecker c_check, vector<vector<double>> data_arr,vector<double> vel_limits,vector<double> init_joint_angles);
+
+    // functions
+    double objFunction(vector<double> x) const; 
+    vector<double> inEqConstraints(vector<double> x) const;
+    vector<double> EqConstraints(vector<double> x) const;
+    vector<double> gradient(vector<double> x) const;
+    vector<double> sparse_gradient(vector<double> x) const;
+    vector<double> objGradient(vector<double> x) const;
+    vector<double> inEqGradient(vector<double> x) const;
+    vector<double> eqGradient(vector<double> x) const;
+    
+    vector<vector<double>> bounds() const;
+    std::vector<std::pair<vector<double>::size_type, vector<double>::size_type>> gradient_sparsity() const;
+    int m_dim,m_nec,m_nic;
+  private:
+    manipulator_kdl::robotKDL robot_kdl_;
+    // Collision checking:
+    mutable collisionChecker c_checker;
+    int timesteps_;
+    vector<Eigen::VectorXd> des_poses;
+    vector<Eigen::MatrixXd> data_mats_;
+    vector<vector<double>> data_arr_;// data array for optimization
+    vector<double> joints_0;
+    double vel_lim;
+  };
+}
