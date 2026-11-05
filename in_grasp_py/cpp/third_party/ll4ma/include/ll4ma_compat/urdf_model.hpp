@@ -1,8 +1,10 @@
-// ROS-free stand-in for ROS urdf's urdf::Model: the parts robot_kdl.cpp uses (initString,
-// plus the urdf::ModelInterface members), built directly on urdfdom.
+// ROS-free stand-in for ROS urdf's urdf::Model: the parts robot_kdl.cpp uses (initString, and
+// initFile for the 2017 robot_kdl, plus the urdf::ModelInterface members), built directly on urdfdom.
 #ifndef LL4MA_COMPAT_URDF_MODEL_HPP
 #define LL4MA_COMPAT_URDF_MODEL_HPP
 
+#include <fstream>
+#include <sstream>
 #include <string>
 
 #include <urdf_model/model.h>
@@ -20,6 +22,16 @@ public:
       return false;
     static_cast<ModelInterface &>(*this) = *model;
     return true;
+  }
+
+  bool initFile(const std::string &filename)
+  {
+    std::ifstream f(filename);
+    if (!f)
+      return false;
+    std::stringstream xml;
+    xml << f.rdbuf();
+    return initString(xml.str());
   }
 };
 }  // namespace urdf

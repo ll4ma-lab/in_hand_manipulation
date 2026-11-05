@@ -12,6 +12,7 @@
 #include <pcl/filters/conditional_removal.h>
 #include <pcl/io/pcd_io.h>
 #include <pcl/io/ply_io.h>
+#include <boost/format.hpp>  // [port] came in through the ROS headers
 #define FILE_OPEN_ERROR(fname) throw runtime_error( (boost::format("couldn't open %s")%fname).str() )
 // Eigen library for vectors and matrices:
 #include <Eigen/Dense>

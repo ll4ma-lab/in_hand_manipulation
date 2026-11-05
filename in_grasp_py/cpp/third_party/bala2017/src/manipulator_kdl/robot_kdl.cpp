@@ -607,7 +607,7 @@ void robotKDL::urdfParser()
     ROS_ERROR("Failed to parse urdf file");
   }
   dof=0;
-  for(map<string,boost::shared_ptr< urdf::Joint >>::iterator it = model.joints_.begin(); it != model.joints_.end(); ++it)
+  for(auto it = model.joints_.begin(); it != model.joints_.end(); ++it)  // [port] urdfdom 6 holds std::shared_ptr (his: map<string,boost::shared_ptr<urdf::Joint>>::iterator)
   {
     if (model.joints_[it->first]->type != urdf::Joint::UNKNOWN && model.joints_[it->first]->type != urdf::Joint::FIXED)
     {

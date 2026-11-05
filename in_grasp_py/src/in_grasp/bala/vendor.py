@@ -30,7 +30,8 @@ HERE = Path(__file__).resolve().parent
 CPP = REPO_ROOT / "in_grasp_py" / "cpp" / "third_party" / "bala2017"
 DEPS = Path(os.environ.get("BALA_DEPS", Path.home() / "pkgs" / "bala_deps"))
 REPOS = {"repo": REPO_ROOT, "ll4ma_kdl": DEPS / "ll4ma_kdl", "hrl-kdl": DEPS / "hrl-kdl",
-         "ll4ma_opt_utils": DEPS / "ll4ma_opt_utils", "ll4ma_collision_wrapper": DEPS / "ll4ma_collision_wrapper"}  # fmt: skip
+         "ll4ma_opt_utils": DEPS / "ll4ma_opt_utils", "ll4ma_collision_wrapper": DEPS / "ll4ma_collision_wrapper",
+         "libccd": DEPS / "libccd"}  # fmt: skip
 
 # (repo, revision, source path, copy relative to this package). Revisions: ddbda3c is the commit
 # that added his recorded runs (his files are unchanged since, except where noted in
@@ -84,7 +85,15 @@ MANIFEST += [
 ] + [
     ("ll4ma_kdl", "990f089", f, f"cpp:{f}")
     for f in ("include/ll4ma_kdl/debug.h", f"{_K}/robot_kdl.h", "src/manipulator_kdl/robot_kdl.cpp")
-]  # fmt: skip
+] + [
+    # libccd master as his install script cloned it (2017-12-26; last commit 2017-11-14), built single
+    # precision (its default) as a static library; his ~/local/include/ccd also held the internal
+    # simplex.h his checker includes.
+    ("libccd", "5677d38", f"src/{f}", f"cpp:libccd/src/{f}")
+    for f in ("ccd.c", "mpr.c", "polytope.c", "support.c", "vec3.c", "alloc.h", "dbg.h", "list.h", "polytope.h",
+              "simplex.h", "support.h", "ccd/ccd.h", "ccd/compiler.h", "ccd/ccd_export.h", "ccd/quat.h", "ccd/vec3.h",
+              "ccd/config.h.cmake.in")
+] + [("libccd", "5677d38", "src/simplex.h", "cpp:include/ccd/simplex.h")]  # fmt: skip
 
 
 def original(repo: str, rev: str, path: str) -> str:

@@ -105,6 +105,14 @@ else()
   message(STATUS "in_grasp: finger gaiting OFF (fcl/octomap not found)")
 endif()
 
+# Bala's 2017 gait servers (M9 P2): his PCL + libccd collision checker and gait problems.
+find_package(PCL 1.10 QUIET COMPONENTS common io kdtree filters)
+if(PCL_FOUND)
+  include(cpp/third_party/bala2017/bala2017.cmake)
+else()
+  message(STATUS "in_grasp: Bala's 2017 gait servers OFF (PCL not found)")
+endif()
+
 # add_variant(<name> <method source>): the planner shell + one method, as a static library
 # in_grasp_<name>. Every method defines opt_problems::optProblem, so variants never share a binary:
 # each gets its own extension module in_grasp._<name>.
