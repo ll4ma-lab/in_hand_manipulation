@@ -138,7 +138,7 @@ Each milestone lists its tasks and the acceptance criteria that mark it done.
 ### M0 Bookkeeping (½–1 d)
 - [x] Write this plan and [docs/ROS_MIGRATION_TODO.md](docs/ROS_MIGRATION_TODO.md).
 - [x] Narrow the root `.gitignore`. The `*data` rule silently ignored every new file under `in_hand_manipulation_data/` and any `data/` directory; it has been removed. `*.p` and `*.eps` are kept, and Python tooling ignores were added.
-- [x] Write the repo-audit README ([readme.md](readme.md)): what every package is, what builds, and what's legacy. `readme.org` is marked superseded.
+- [x] Write the repo-audit README (now [LEGACY.md](LEGACY.md)): what every package is, what builds, and what's legacy. `readme.org` is marked superseded.
 - [x] Create `in_grasp_py/` skeleton: `pyproject.toml` (scikit-build-core), placeholder `CMakeLists.txt`, `environment.yml` (unresolved; env creation moved to M2), empty `in_grasp` package, one import test.
 
 **Done when:** docs merged on `dev/gepetto`, `.gitignore` fixed, and the skeleton `pytest` passes. It passes under `gepetto_py10` with `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1`, because a broken `dash` plugin in `~/.local` crashes pytest's plugin autoload. The `ihm` env is created in M2.
