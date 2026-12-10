@@ -29,7 +29,7 @@ every diff from the user's clones in `~/pkgs/bala_deps` (`$BALA_DEPS`). After ed
 | `include/ll4ma_kdl/`, `src/manipulator_kdl/` (`robotKDL`) | `ll4ma_kdl` | `ll4ma_kdl` @ 990f089 (2017-10-10) | Current at his relocation sources' last commit (has `getFKEigen`) |
 | `libccd/src/`, `include/ccd/simplex.h` | `ccd` | `libccd` @ 5677d38 (2017-11-14) | master when his install script cloned it (2017-12). Built **single precision**, its default and his build; `-DBALA2017_CCD_DOUBLE=ON` builds double. His `~/local/include/ccd` also held the internal `simplex.h` his checker includes |
 
-PCL comes from conda-forge (1.15; his was ROS Kinetic's 1.7). `kdl_parser` is the ROS-free one in
+PCL comes from the system (Ubuntu 22.04's 1.12; the conda-forge build used until 2026-12 had 1.15; his was ROS Kinetic's 1.7). `kdl_parser` is the ROS-free one in
 `ll4ma/src/kdl_parser.cpp`.
 
 ## What the patches change

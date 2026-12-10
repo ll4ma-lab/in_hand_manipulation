@@ -40,7 +40,11 @@
 #include <vector>
 
 #include <kdl/frames.hpp>
+#if __has_include(<urdf_parser/urdf_parser.hpp>)
 #include <urdf_parser/urdf_parser.hpp>
+#else  // urdfdom < 4 (Ubuntu 22.04's 3.0)
+#include <urdf_parser/urdf_parser.h>
+#endif
 
 namespace kdl_parser
 {

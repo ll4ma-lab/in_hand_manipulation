@@ -57,7 +57,7 @@ def test_compare_flags_a_worse_result(reference):
 
 def test_run_two_goals_and_round_trip(tmp_path, reference):
     pytest.importorskip(
-        "in_grasp._rr_cost", reason="extension modules not built: pip install --no-build-isolation -e in_grasp_py"
+        "in_grasp._rr_cost", reason="extension modules not built: uv sync"
     )
     records = run("relaxed-rigidity", rows=[0, 1])
     assert [r["row"] for r in records] == [0, 1] and records[0]["variant"] == "rr_cost"

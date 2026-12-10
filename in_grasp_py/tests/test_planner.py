@@ -1,6 +1,6 @@
 """The C++ planner through the Python API (MIGRATION.md M3).
 
-Needs the extension modules: ``pip install --no-build-isolation -e in_grasp_py``.
+Needs the extension modules: ``uv sync``.
 """
 
 import dataclasses
@@ -15,7 +15,7 @@ from in_grasp.kinematics import JOINT_NAMES, HandModel, pose_error
 from in_grasp.planner import load_variant
 
 pytest.importorskip(
-    "in_grasp._rr_const", reason="extension modules not built: pip install --no-build-isolation -e in_grasp_py"
+    "in_grasp._rr_const", reason="extension modules not built: uv sync"
 )
 
 # relaxed-rigidity.csv rows: Apple, Jello, Fork, Plane, Spatula

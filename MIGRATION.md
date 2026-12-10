@@ -7,9 +7,10 @@ is to run it from Python 3 and drive interactive [viser](https://viser.studio) d
 - record decisions;
 - add a changelog line.
 
-- **Branch:** `dev/gepetto` is the integration branch. Use one feature branch per milestone (`dev/gepetto-m1-replay`, ...).
+- **Branch:** `main` is the integration branch (`dev/gepetto` until 2026-12-10, when it was renamed). Use one feature branch per milestone (`dev/gepetto-m1-replay`, ...).
 - **Owner:** joe liechty
-- **Last updated:** 2026-11-03
+- **Last updated:** 2026-12-10
+- **Since 2026-12-10** the repo is a uv project built against the system's (apt) C++ libraries, with no conda env ([§5](#5-dependencies-new-stack)); `in_grasp_py/README.md` has the current install. The milestone notes below record the conda-forge `ihm` env they were done in.
 
 ---
 
@@ -775,7 +776,20 @@ Tracked here; not scheduled.
 
 ## 5. Dependencies (new stack)
 
-**conda-forge** (all confirmed in M2 except ppnf; versions resolved on 2026-11-02 in parentheses):
+**Since 2026-12-10: uv + system libraries.** `pyproject.toml` is at the repo root (scikit-build-core, `cmake.source-dir = "in_grasp_py"`); `uv sync` builds and installs the package into `.venv`, and `uv.lock` pins the Python dependencies. Ubuntu 22.04 packages:
+
+| Package (apt) | Version | Purpose |
+|---|---|---|
+| liborocos-kdl-dev, liburdfdom-dev | 1.5.1, 3.0.1 | kinematics + URDF parsing |
+| libeigen3-dev, libboost-all-dev, libtbb-dev | 3.4, 1.74, 2021.5 | C++ deps |
+| libmumps-seq-dev, liblapack-dev | 5.4.1, 3.10 | IPOPT's linear solver and LAPACK |
+| libfcl-dev, liboctomap-dev | 0.7.0, 1.9.7 | finger gaiting (M8) |
+| libpcl-dev, libopenmpi-dev | 1.12.1 | Bala's 2017 gait servers (M9); MPI only because Ubuntu's VTK needs it |
+| build-essential, gfortran | GCC 11 | build; Fortran for SNOPT and pyOpt |
+
+Built by `in_grasp_py/cmake/deps.cmake` on the first configure (pinned by URL + SHA-256, into `_skbuild/<tag>/deps`, shipped next to the extension modules with `$ORIGIN` rpaths): **IPOPT 3.14.19** (Ubuntu's 3.11 lacks what pagmo 2.20 and the planner's `max_wall_time` need), **pagmo2 2.20.0** (not in apt), **pagmo_plugins_nonfree @687a453**. The same versions as the conda env for all three. CMake and Ninja come from PyPI. SNOPT, pyOpt and PyKDL are built by `in_grasp_py/scripts/build_{snopt,pyopt,pykdl}.sh` with the system compilers.
+
+**Until 2026-12-10: conda-forge** (the `ihm` env; all confirmed in M2 except ppnf; versions resolved on 2026-11-02 in parentheses):
 
 | Package | Purpose |
 |---|---|
@@ -900,6 +914,10 @@ Everything else (≈200 Python 2 files) stays untouched as legacy.
 | 2026-11-03 | The IPOPT benchmark results are kept in `in_grasp_py/results/` | Baseline for the SNOPT comparison without a 15-minute rerun |
 | 2026-11-03 | M5 fidelity tolerance: medians within ±10% or 2 mm / 0.02 (O_err), success rate within 10 points | Accepted by the user |
 | 2026-11-03 | `install_ppnf.sh` patches `Boost::system` out of ppnf's link interface | Boost ≥ 1.89 has no such target; Boost.System is header-only |
+| 2026-12-10 | The repo is a uv project (`pyproject.toml` at the root); C++ libraries from apt; no conda env | The user's choice: one tool (`uv sync`), no conda |
+| 2026-12-10 | IPOPT 3.14.19, pagmo2 2.20.0 and ppnf @687a453 are built by CMake on the first configure (`cmake/deps.cmake`), as shared libraries shipped with the extensions | Not in apt (pagmo, ppnf) or too old (Ubuntu's IPOPT 3.11); the same versions as the conda env keep the results |
+| 2026-12-10 | ppnf's `boost::dll::import_symbol` becomes `boost::dll::import` on Boost < 1.76; the vendored URDF headers fall back to `urdf_parser.h` | Ubuntu 22.04's Boost 1.74 and urdfdom 3.0 predate those names |
+| 2026-12-10 | The build ignores an active conda env and `/opt/ros` (`CMAKE_IGNORE_PREFIX_PATH`) instead of preferring `$CONDA_PREFIX` | Keeps other copies of the same libraries out of the build (the M8 two-octomap crash) |
 | 2026-11-03 | Our own shim (`libsnopt7_c_ppnf.so`) provides ppnf's SNOPT C API on SNOPT 7.5 | 7.5's bundled interface has a different `snProblem` and no `solveA`; the shim needs no further downloads and reproduces Bala's results |
 | 2026-11-03 | `shift_inequalities` defaults: IPOPT always; SNOPT only for `rr_const` | `rr_const` stalls under SNOPT without it; the benchmark methods reproduce Bala unshifted |
 | 2026-11-03 | Object meshes are placed by a per-grasp fit (`object_placements.json`), not bbox centring | Bala's frame has no geometry; the fit puts the contacting tips on the surface without hand penetration (M7) |
@@ -981,3 +999,4 @@ Everything else (≈200 Python 2 files) stays untouched as legacy.
 - 2026-11-05: M9 P3: step-level provenance (his relocations = his final C++ server: 87 % of 620 steps at its median cost vs 16 % for his Python server) and loop validation (his C++ relocation + gait_traj servers converge on 9–14 of 20 starts per seed, his 12; 76 % per-loop agreement; sd/dpt with fixes 0–7). P4: the gait viewer plans a run with his loop and servers.
 - 2026-11-05: M9 P5: README (his gait loop, the viewer's planning), M10 recorded as later work; M9 done except the ppnf comparison.
 - 2026-11-05: M9 P2 closed: his ppnf fork's `evolve` and his 2017 snopt-interface C API match upstream ppnf and our shim, so the SNOPT path doesn't explain rr_const's need for the shift (his pagmo2 fork is the remaining unchecked piece). M9 done.
+- 2026-12-10: The repo becomes a uv project (`pyproject.toml` at the root, `uv sync`, `uv.lock`) built against Ubuntu 22.04's C++ libraries; the conda env, `environment.yml` and `install_ppnf.sh` are gone. `cmake/deps.cmake` builds IPOPT 3.14.19, pagmo2 2.20.0 and ppnf @687a453 on the first configure; SNOPT, pyOpt and a new `build_pykdl.sh` (PyKDL 1.5.1) build with the system compilers. Fixes for Ubuntu's older libraries: ppnf on Boost 1.74 (`boost::dll::import`), `urdf_parser.h` from urdfdom 3, MPI for Ubuntu's VTK. 157 tests pass, as in the conda env; ctest 5/5. The SNOPT benchmark is bit for bit the 2026-11-03 one (all 500 solves); with IPOPT the relaxed methods are within 0.6 mm goal for goal, and the baselines, which IPOPT already solved poorly, move within tolerance (ik-rigid success 42 → 38 %, point-contact 2 → 1 %) with Ubuntu's MUMPS 5.4 and reference LAPACK.

@@ -13,12 +13,12 @@ from in_grasp.kinematics import pose_error
 from in_grasp.paths import snopt_library
 
 pytest.importorskip(
-    "in_grasp._rr_const", reason="extension modules not built: pip install --no-build-isolation -e in_grasp_py"
+    "in_grasp._rr_const", reason="extension modules not built: uv sync"
 )
 SNOPT_LIB = snopt_library() or ""
 if not (Planner(variant="rr_const").has_snopt and os.path.isfile(SNOPT_LIB)):
     pytest.skip(
-        "needs SNOPT: scripts/install_ppnf.sh, scripts/build_snopt.sh, IN_GRASP_SNOPT_LIB", allow_module_level=True
+        "needs SNOPT: scripts/build_snopt.sh, IN_GRASP_SNOPT_LIB", allow_module_level=True
     )
 
 

@@ -63,7 +63,7 @@ def test_densify():
 @pytest.fixture(scope="module")
 def app():
     pytest.importorskip(
-        "in_grasp._rr_const", reason="extension modules not built: pip install --no-build-isolation -e in_grasp_py"
+        "in_grasp._rr_const", reason="extension modules not built: uv sync"
     )
     from in_grasp.viz.live import run_live
 

@@ -33,7 +33,7 @@ def _gait_module():
         return importlib.import_module("in_grasp._finger_gait")
     except ImportError as e:
         raise ImportError(
-            "in_grasp._finger_gait is not built (needs fcl and octomap: conda install -n ihm fcl=0.7 octomap)"
+            "in_grasp._finger_gait is not built (needs fcl and octomap: apt install libfcl-dev liboctomap-dev, then uv sync)"
         ) from e
 
 

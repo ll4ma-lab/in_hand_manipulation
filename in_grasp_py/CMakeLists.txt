@@ -1,5 +1,5 @@
-cmake_minimum_required(VERSION 3.18)
-project(in_grasp LANGUAGES CXX)
+cmake_minimum_required(VERSION 3.24)  # CMAKE_IGNORE_PREFIX_PATH, file(ARCHIVE_EXTRACT)
+project(in_grasp LANGUAGES C CXX)  # C: libccd (bala2017) and MPI::MPI_C for Ubuntu's VTK
 
 # ROS-free build of the relaxed-rigidity in-grasp planner (MIGRATION.md §3, M2) and its
 # Python extension modules (M3). The method sources are compiled unmodified from
@@ -15,15 +15,15 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
-# Prefer the conda env's packages and ignore CMake's package registry: a ROS install on the same
-# machine (e.g. /opt/ros/humble's octomap 1.9) must not be mixed into this build.
+# The C++ libraries come from the system (apt; see README.md). Never mix in an active conda env or a
+# ROS install (/opt/ros/<distro> ships its own octomap, urdfdom and KDL), and ignore CMake's package
+# registry. Point CMAKE_PREFIX_PATH at other installs on purpose if needed.
 if(DEFINED ENV{CONDA_PREFIX})
-  list(PREPEND CMAKE_PREFIX_PATH $ENV{CONDA_PREFIX})
+  list(APPEND CMAKE_IGNORE_PREFIX_PATH $ENV{CONDA_PREFIX})
 endif()
+file(GLOB _ig_ros_prefixes LIST_DIRECTORIES true /opt/ros/*)
+list(APPEND CMAKE_IGNORE_PREFIX_PATH ${_ig_ros_prefixes})
 set(CMAKE_FIND_USE_PACKAGE_REGISTRY OFF)
-
-option(IN_GRASP_BUILD_TOOLS "Build the C++ smoke test executable" ON)
-option(IN_GRASP_BUILD_PYTHON "Build the pybind11 extension modules in_grasp._<variant>" ON)
 
 set(IHM_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../in_grasp_manipulation)
 set(IHM_METHODS_DIR ${IHM_ROOT}/src/problems)
@@ -31,7 +31,15 @@ if(NOT EXISTS ${IHM_METHODS_DIR}/in_grasp_rr_const.cpp)
   message(FATAL_ERROR "Method sources not found under ${IHM_METHODS_DIR}; build from the in_hand_manipulation checkout")
 endif()
 
-find_package(Pagmo REQUIRED)
+option(IN_GRASP_BUILD_TOOLS "Build the C++ smoke test executable" ON)
+option(IN_GRASP_BUILD_PYTHON "Build the pybind11 extension modules in_grasp._<variant>" ON)
+
+# pagmo2 and the SNOPT plugin (pagmo_plugins_nonfree): not in apt, built here on the first configure.
+include(cmake/deps.cmake)
+# The extension modules find the bundled libpagmo / libpagmo_plugins_nonfree next to themselves.
+set(CMAKE_INSTALL_RPATH "$ORIGIN")
+set(CMAKE_BUILD_RPATH ${IN_GRASP_DEPS_PREFIX}/lib)
+
 find_package(orocos_kdl REQUIRED)
 find_package(urdfdom REQUIRED)
 find_package(console_bridge REQUIRED)  # urdfdom's logger
@@ -41,19 +49,16 @@ find_package(OpenMP REQUIRED COMPONENTS CXX)
 find_package(Eigen3 REQUIRED)
 find_package(Boost CONFIG REQUIRED)  # BoostConfig.cmake (CMake removed FindBoost, CMP0167)
 
-# SNOPT goes through pagmo_plugins_nonfree, which loads libsnopt7_c at runtime.
-# Without the plugin the planner still builds, with IPOPT only.
 # Finger gaiting (M8): Bala's FCL + octomap collision layer. Without FCL the gait module is skipped.
 find_package(fcl CONFIG QUIET)
 find_package(octomap CONFIG QUIET)
 
-# ppnf's exported targets link Boost::filesystem and Boost::serialization without looking them up.
-find_package(Boost CONFIG QUIET COMPONENTS filesystem serialization)
-find_package(pagmo_plugins_nonfree QUIET)
+# SNOPT goes through pagmo_plugins_nonfree (cmake/deps.cmake), which loads libsnopt7_c at runtime.
+# Without the plugin (-DIN_GRASP_WITH_SNOPT_PLUGIN=OFF) the planner still builds, with IPOPT only.
 if(pagmo_plugins_nonfree_FOUND)
   message(STATUS "in_grasp: SNOPT support ON (pagmo_plugins_nonfree ${pagmo_plugins_nonfree_VERSION})")
 else()
-  message(STATUS "in_grasp: SNOPT support OFF (pagmo_plugins_nonfree not found; see scripts/install_ppnf.sh)")
+  message(STATUS "in_grasp: SNOPT support OFF (pagmo_plugins_nonfree not built)")
 endif()
 
 # Vendored, ROS-stripped ll4ma pieces (see cpp/third_party/ll4ma/README.md).
@@ -106,6 +111,8 @@ else()
 endif()
 
 # Bala's 2017 gait servers (M9 P2): his PCL + libccd collision checker and gait problems.
+# Ubuntu's PCL pulls in VTK, whose exported targets link MPI::MPI_C without looking MPI up.
+find_package(MPI QUIET COMPONENTS C)
 find_package(PCL 1.10 QUIET COMPONENTS common io kdtree filters)
 if(PCL_FOUND)
   include(cpp/third_party/bala2017/bala2017.cmake)

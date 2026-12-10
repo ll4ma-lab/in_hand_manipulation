@@ -106,8 +106,7 @@ def load_variant(variant: str):
         return importlib.import_module(f"in_grasp._{variant}")
     except ImportError as e:
         raise ImportError(
-            f"in_grasp._{variant} is not built; install the package with "
-            "`pip install --no-build-isolation -e in_grasp_py` in the ihm env"
+            f"in_grasp._{variant} is not built; run `uv sync` in the in_hand_manipulation checkout"
         ) from e
 
 

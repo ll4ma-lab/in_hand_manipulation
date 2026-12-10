@@ -77,6 +77,7 @@ def test_plan_options_map_the_gui_choices():
 def test_plan_this_run_with_his_cpp_servers(app):
     from in_grasp import gait2017
 
+    pytest.importorskip("PyKDL", reason="PyKDL not installed: scripts/build_pykdl.sh")  # his gait loop
     if not gait2017.available():
         pytest.skip("his C++ gait servers not built, or no SNOPT")
     app.gui.run.value = "banana_0"

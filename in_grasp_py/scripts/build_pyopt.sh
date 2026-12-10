@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Builds pyOpt, the optimizer Bala's Python gait servers use, with its SNOPT interface compiled from
 # the SNOPT 7.5-1.4 source, his SNOPT build (grasp_gaits/python/SNOPT_summary.out), and installs it
-# into the active env. pyOpt comes from the madebr fork, whose changes since pyOpt 1.2.0 (eee7d9a)
-# are Python 3 / NumPy / build only (MIGRATION.md M9 F3). Neither pyOpt's build nor any SNOPT
+# into the repo's uv env (.venv, or the interpreter in PYTHON). pyOpt comes from the madebr fork, whose
+# changes since pyOpt 1.2.0 (eee7d9a) are Python 3 / NumPy / build only (MIGRATION.md M9 F3). Neither pyOpt's build nor any SNOPT
 # source or binary is kept in this repo.
 #
-#   conda activate ihm && bash in_grasp_py/scripts/build_pyopt.sh [pyOpt clone] [SNOPT source]
+#   uv sync && bash in_grasp_py/scripts/build_pyopt.sh [pyOpt clone] [SNOPT source]
 #
 # Defaults: ~/pkgs/bala_deps/pyOpt, ~/pkgs/snopt7 (unpacked by build_snopt.sh). The build tree is
 # ~/.cache/in_grasp/pyopt-build. As pyOpt's install instructions say, SNOPT's Fortran sources go
@@ -15,12 +15,14 @@ set -euo pipefail
 PYOPT=${1:-$HOME/pkgs/bala_deps/pyOpt}
 SNOPT_SRC=${2:-$HOME/pkgs/snopt7}
 BUILD=${PYOPT_BUILD:-$HOME/.cache/in_grasp/pyopt-build}
-: "${CONDA_PREFIX:?activate the ihm env first}"
+HERE=$(cd "$(dirname "$0")" && pwd)
+PYTHON=${PYTHON:-$HERE/../../.venv/bin/python}
+[ -x "$PYTHON" ] || { echo "no uv env at $PYTHON: run uv sync first (or set PYTHON)" >&2; exit 1; }
 
-export FC=$CONDA_PREFIX/bin/x86_64-conda-linux-gnu-gfortran
+export FC=${FC:-gfortran}
 export F77=$FC
 export F90=$FC
-export CC=$CONDA_PREFIX/bin/x86_64-conda-linux-gnu-gcc
+export CC=${CC:-gcc}
 # GCC >= 10 rejects Fortran 77 argument passing (SNOPT, pyOpt's other optimizers) without these;
 # appended to numpy.distutils' own flags.
 export FFLAGS="-fallow-argument-mismatch -std=legacy"
@@ -69,7 +71,7 @@ EOF
 # builds them in the old layout (S1, shape (n, 8)), which now reaches SNOPT with wrong lengths
 # ("Argument out of range: nNames = 8") and character scalars arrive truncated. Same contents, the
 # layout NumPy 2 expects.
-python - "$BUILD/pyOpt/pySNOPT/pySNOPT.py" <<'EOF'
+"$PYTHON" - "$BUILD/pyOpt/pySNOPT/pySNOPT.py" <<'EOF'
 import sys
 path = sys.argv[1]
 s = open(path).read()
@@ -89,9 +91,11 @@ open(path, "w").write(s)
 EOF
 
 cd "$BUILD"
-python -m pip install --no-build-isolation --no-deps -v . 2>&1 | grep -E "WARNING: Building of optimizer|error|Successfully installed" || true
+# numpy.distutils (pyOpt's build) needs setuptools in the env; a uv env has no pip of its own.
+uv pip install --python "$PYTHON" -q setuptools
+uv pip install --python "$PYTHON" --no-build-isolation --no-deps -v . 2>&1 | grep -E "WARNING: Building of optimizer|error|Successfully installed" || true
 cd /
-python - <<'EOF'
+"$PYTHON" - <<'EOF'
 import pyOpt
 from pyOpt.pySNOPT import pySNOPT
 print("pyOpt", getattr(pyOpt, "__version__", "?"), "from", pyOpt.__file__)

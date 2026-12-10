@@ -1,0 +1,63 @@
+# The in-grasp planner (in_grasp_py/) as a uv project:
+#   sudo apt install <the C++ libraries listed in in_grasp_py/README.md>
+#   uv sync              # builds pagmo2, the SNOPT plugin and the C++ planner on the first run
+#   uv run in-grasp-demo # http://localhost:8090
+#   uv run pytest
+# The Python package and its C++ build live in in_grasp_py/; the build also compiles Bala's method
+# sources from in_grasp_manipulation/ and in_hand_manipulation/, which is why the project is the repo root.
+
+[build-system]
+requires = ["scikit-build-core>=0.10", "pybind11>=2.12"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "in-grasp"
+version = "0.1.0"
+description = "ROS-free Python 3 bindings + viser demos for the relaxed-rigidity in-grasp manipulation planner"
+readme = "in_grasp_py/README.md"
+requires-python = ">=3.10"
+dependencies = [
+  "numpy",
+  "scipy",
+  "trimesh",
+  "yourdfpy>=0.0.53",
+  "viser>=1.0",
+  # Bala's 2017 Python gait code (in_grasp.bala). It also needs PyKDL and pyOpt, which aren't on PyPI:
+  # in_grasp_py/scripts/build_pykdl.sh and build_pyopt.sh build them into .venv.
+  "urdf-parser-py",
+]
+
+[project.scripts]
+in-grasp-demo = "in_grasp.viz.__main__:main"
+in-grasp-bench = "in_grasp.bench:main"
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.uv]
+# Rebuild the C++ planner when its sources change (uv otherwise reuses the built package).
+# Source files only, so editing a README doesn't rebuild.
+cache-keys = [
+  { file = "pyproject.toml" },
+  { file = "in_grasp_py/CMakeLists.txt" },
+  { file = "in_grasp_py/cmake/*.cmake" },
+  { file = "in_grasp_py/cpp/**/*.{c,cpp,h,hpp,cmake,in}" },
+  { file = "in_grasp_manipulation/{include,src}/**/*.{cpp,h,hpp}" },
+  { file = "in_hand_manipulation/{include,src}/**/*.{cpp,h,hpp}" },
+]
+
+[tool.scikit-build]
+cmake.source-dir = "in_grasp_py"
+cmake.version = ">=3.24"  # fetched from PyPI when the system's CMake is older
+# CMakeLists.txt adds one pybind11 extension per method variant (in_grasp._rr_const, ...).
+wheel.packages = ["in_grasp_py/src/in_grasp"]
+# Kept between builds: later `uv sync` runs rebuild incrementally and reuse the bundled pagmo2.
+build-dir = "in_grasp_py/_skbuild/{wheel_tag}"
+
+[tool.scikit-build.cmake.define]
+IN_GRASP_BUILD_TOOLS = "OFF"  # C++ smoke tests are for the standalone CMake build
+
+[tool.pytest.ini_options]
+testpaths = ["in_grasp_py/tests"]
+# Bala's 2017 code (in_grasp.bala) uses np.matrix throughout; it is kept as is.
+filterwarnings = ["ignore:the matrix subclass is not the recommended way:PendingDeprecationWarning"]

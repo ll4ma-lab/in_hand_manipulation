@@ -8,28 +8,29 @@ It also runs his ICRA 2018 finger-gaiting code as it was (Python 2 → 3, no ROS
 
 ## Quickstart
 
-From the `in_hand_manipulation` checkout:
+The repo is a [uv](https://docs.astral.sh/uv/) project (`../pyproject.toml`); the C++ libraries come from the system. On Ubuntu 22.04, from the `in_hand_manipulation` checkout:
 
 ```bash
-conda env create -f in_grasp_py/environment.yml                    # env "ihm" (conda-forge)
-conda run -n ihm pip install --no-build-isolation -e in_grasp_py   # builds the C++ planner (~20 s on 16 cores)
-conda run -n ihm in-grasp-demo                                     # http://localhost:8090
+sudo apt install build-essential gfortran libeigen3-dev libboost-all-dev libtbb-dev \
+  liborocos-kdl-dev liburdfdom-dev libmumps-seq-dev liblapack-dev \
+  libfcl-dev liboctomap-dev libpcl-dev libopenmpi-dev   # last line: finger gaiting, Bala's 2017 servers
+uv sync                  # builds the C++ planner; the first run also builds IPOPT, pagmo2 and the SNOPT plugin (~2 min)
+uv run in-grasp-demo     # http://localhost:8090
+uv run pytest            # 157 tests
 ```
 
-Tests (`PYTEST_DISABLE_PLUGIN_AUTOLOAD=1` sidesteps a broken `dash` pytest plugin in `~/.local`):
+The first `uv sync` downloads three pinned dependencies Ubuntu doesn't package (or packages too old) and builds them into the CMake build directory (`_skbuild/`), see `cmake/deps.cmake`: IPOPT 3.14.19 (Ubuntu has 3.11; pagmo and the planner's time limit need 3.14), pagmo2 2.20.0 and `pagmo_plugins_nonfree` (the SNOPT plugin). Their shared libraries are installed next to the extension modules. Later `uv sync` runs reuse them, and rebuild the planner when its C++ sources change. The build ignores an active conda env and `/opt/ros`, so neither can mix other copies of these libraries in.
 
-```bash
-cd in_grasp_py && conda run -n ihm env PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 pytest -q
-```
+The planner runs with SNOPT, the solver Bala used, when SNOPT is built ([SNOPT](#snopt)), and with IPOPT otherwise. Tests that need SNOPT, pyOpt, PyKDL or the YCB meshes skip without them.
 
-This runs with SNOPT, the solver Bala used, when it is installed ([SNOPT](#snopt)), and with IPOPT otherwise.
+`uv sync` removes packages it didn't install, which includes pyOpt and its build's setuptools ([SNOPT](#snopt), step 3). Use `uv sync --inexact` once they are installed; `uv run` never removes them.
 
-Use the `ihm` env, not `gepetto_py10`: that env sets `PYTHONNOUSERSITE=1`, which hides the `~/.local` copy of yourdfpy it relies on.
+If a broken pytest plugin elsewhere on the machine gets in the way (a `dash` one in `~/.local` did), `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 uv run pytest` skips plugin autoloading.
 
 ## Live planner demo
 
 ```bash
-conda run -n ihm in-grasp-demo            # same as: python -m in_grasp.viz
+uv run in-grasp-demo            # same as: uv run python -m in_grasp.viz
 ```
 
 - Drag the gizmo to move the desired object pose (in the palm frame). The planner runs when you let go, and the hand and object animate along the plan. Tick **Live** to also replan during the drag.
@@ -71,10 +72,10 @@ planner.plan(req, SolverOptions(solver="snopt"))             # one solve, with S
 `in_grasp.bench` reruns Bala's benchmark (`in_grasp_manipulation/scripts/generate_in_grasp.py`): the 100 goals of `relaxed-rigidity.csv`, with the two-stage solve, for each method. It writes the columns of his results file `in_grasp_manipulation/scripts/in_grasp_bih` and compares against it.
 
 ```bash
-conda run -n ihm in-grasp-bench --solver snopt --out snopt.csv    # all 5 methods (~2.5 min)
-conda run -n ihm in-grasp-bench --solver ipopt --out ipopt.csv    # IPOPT (~15 min)
-conda run -n ihm in-grasp-bench --methods relaxed-rigidity --rows 0 1 2
-conda run -n ihm in-grasp-bench --compare snopt.csv               # markdown table vs in_grasp_bih
+uv run in-grasp-bench --solver snopt --out snopt.csv    # all 5 methods (~2.5 min)
+uv run in-grasp-bench --solver ipopt --out ipopt.csv    # IPOPT (~15 min)
+uv run in-grasp-bench --methods relaxed-rigidity --rows 0 1 2
+uv run in-grasp-bench --compare snopt.csv               # markdown table vs in_grasp_bih
 ```
 
 | Method | Variant | Weights preset |
@@ -93,36 +94,34 @@ The results from 2026-11-03 are in `results/`. With SNOPT, all five methods matc
 
 SNOPT is licensed: its source and binaries stay outside this repo. The pieces:
 
-1. **The pagmo plugin**, `pagmo_plugins_nonfree`, which isn't on conda-forge. This builds it into the env:
+1. **The pagmo plugin**, `pagmo_plugins_nonfree`. `uv sync` builds it (`cmake/deps.cmake`); it loads SNOPT at run time, so building it needs no license. `-DIN_GRASP_WITH_SNOPT_PLUGIN=OFF` leaves it out.
+2. **SNOPT itself.** `scripts/build_snopt.sh` builds the distribution zip (SNOPT 7.5-1.4, `~/Downloads/snopt7.zip`) into `~/.local/opt/snopt7` with the system's gcc/gfortran. It also builds `libsnopt7_c_ppnf.so` from `cpp/snopt_shim/`, with the plugin's header from `_skbuild/` (so run `uv sync` first). SNOPT 7.5's own C interface doesn't match the one the plugin loads, so this small shim provides it.
    ```bash
-   conda activate ihm && bash in_grasp_py/scripts/install_ppnf.sh
-   ```
-2. **SNOPT itself.** `scripts/build_snopt.sh` builds the distribution zip (SNOPT 7.5-1.4, `~/Downloads/snopt7.zip`) into `~/.local/opt/snopt7` with the env's compilers. It also builds `libsnopt7_c_ppnf.so` from `cpp/snopt_shim/`. SNOPT 7.5's own C interface doesn't match the one the plugin loads, so this small shim provides it.
-   ```bash
-   conda activate ihm && bash in_grasp_py/scripts/build_snopt.sh   # [snopt7.zip] [prefix]
+   uv sync && bash in_grasp_py/scripts/build_snopt.sh   # [snopt7.zip] [prefix]
    ```
 
-3. **pyOpt, for Bala's Python gait servers** (MIGRATION.md M9). `scripts/build_pyopt.sh` builds pyOpt (the Python 3 port of pyOpt 1.2.0, cloned to `~/pkgs/bala_deps/pyOpt`) with its SNOPT interface compiled from the same SNOPT source, and installs it into the env:
+3. **pyOpt and PyKDL, for Bala's Python gait code** (MIGRATION.md M9). Neither is on PyPI. `scripts/build_pyopt.sh` builds pyOpt (the Python 3 port of pyOpt 1.2.0, cloned to `~/pkgs/bala_deps/pyOpt`) with its SNOPT interface compiled from the same SNOPT source; `scripts/build_pykdl.sh` builds orocos' PyKDL 1.5.1 against Ubuntu's KDL. Both install into the repo's `.venv`:
    ```bash
-   conda activate ihm && bash in_grasp_py/scripts/build_pyopt.sh   # [pyOpt clone] [SNOPT source]
+   bash in_grasp_py/scripts/build_pyopt.sh   # [pyOpt clone] [SNOPT source]
+   bash in_grasp_py/scripts/build_pykdl.sh
    ```
 
-Then reinstall the package; CMake prints `SNOPT support ON`. `SolverOptions(solver="snopt")`, the demo's Solver folder and `in-grasp-bench --solver snopt` find the library at `~/.local/opt/snopt7/lib/libsnopt7_c_ppnf.so`, or wherever `IN_GRASP_SNOPT_LIB` points. Without the plugin, everything runs with IPOPT, and the SNOPT tests are skipped.
+CMake prints `SNOPT support ON` when the plugin is built. `SolverOptions(solver="snopt")`, the demo's Solver folder and `in-grasp-bench --solver snopt` find the library at `~/.local/opt/snopt7/lib/libsnopt7_c_ppnf.so`, or wherever `IN_GRASP_SNOPT_LIB` points. Without the plugin, everything runs with IPOPT, and the SNOPT tests are skipped.
 
 ## Replay viewer
 
 ```bash
-conda run -n ihm in-grasp-demo --replay   # options: --method {relaxed-rigidity,relaxed-position,relaxed-position-orientation,trinkle}
+uv run in-grasp-demo --replay   # options: --method {relaxed-rigidity,relaxed-position,relaxed-position-orientation,trinkle}
 ```
 
-This steps through Bala's stored benchmark trajectories, which came from his older offline Python planner. It shows the Allegro hand, the object following the thumb, a translucent ghost at the desired pose, and the object's path. It's pure Python and works without the C++ build (`PYTHONPATH=src python -m in_grasp.viz --replay` from `in_grasp_py/`). Object meshes are placed with fitted per-grasp poses (`object_placements.json`, from `python -m in_grasp.fit_objects`: contacting fingertips on the surface, no hand penetration). The "Object alignment" folder shows and adjusts the placement.
+This steps through Bala's stored benchmark trajectories, which came from his older offline Python planner. It shows the Allegro hand, the object following the thumb, a translucent ghost at the desired pose, and the object's path. It's pure Python and doesn't use the C++ planner. Object meshes are placed with fitted per-grasp poses (`object_placements.json`, from `python -m in_grasp.fit_objects`: contacting fingertips on the surface, no hand penetration). The "Object alignment" folder shows and adjusts the placement.
 
-Object meshes come from YCB `google_16k`. The default location is this workspace's `gepetto_solvers` checkout; set `IN_GRASP_YCB_ROOT` to point elsewhere. If a mesh is missing, only the object's axes are shown.
+Object meshes come from YCB `google_16k`. The default location is a `gepetto_solvers` checkout next to this repo (`../gepetto_solvers`); set `IN_GRASP_YCB_ROOT` to point elsewhere. If a mesh is missing, only the object's axes are shown.
 
 ## Finger-gaiting viewer
 
 ```bash
-conda run -n ihm in-grasp-demo --gait     # option: --run banana_0
+uv run in-grasp-demo --gait     # option: --run banana_0
 ```
 
 This plays Bala's recorded regrasp runs (ICRA 2018; `grasp_gaits/python/svd_r_*.p`, the 20 whose YCB meshes are available). Each finger relocates in turn toward its target contact (green markers, fixed on the object), then the object makes an in-grasp move, until every fingertip (orange) is within 1 cm of its target. The Result folder lists his per-iteration errors.
@@ -140,11 +139,11 @@ run = plan_his_run("banana", 0, relocation="cpp", in_grasp="cpp_gait_traj",
 run.converged, run.iterations, run.final_errors
 ```
 
-His C++ servers need PCL (in `environment.yml`) and SNOPT (the plugin and library below). His Python servers need pyOpt (`scripts/build_pyopt.sh`). Two runners compare the port with his recorded runs:
+His C++ servers need PCL (`libpcl-dev`) and SNOPT ([SNOPT](#snopt)). His Python code needs PyKDL, and his Python servers pyOpt (`scripts/build_pykdl.sh`, `scripts/build_pyopt.sh`). Two runners compare the port with his recorded runs:
 
 ```bash
-conda run -n ihm python -m in_grasp.bala_gait_bench --seeds 0 1 2 3 4 --out results/gait.csv   # his loop on his 20 starts
-conda run -n ihm python -m in_grasp.bala_provenance --seeds 20 --out results/relocation.csv   # step by step
+uv run python -m in_grasp.bala_gait_bench --seeds 0 1 2 3 4 --out results/gait.csv   # his loop on his 20 starts
+uv run python -m in_grasp.bala_provenance --seeds 20 --out results/relocation.csv   # step by step
 ```
 
 MIGRATION.md M9 has the findings. His recorded relocations came from his final C++ relocation server. With his C++ relocation and gait_traj servers, his loop converges on as many starts as his runs did.
@@ -156,14 +155,15 @@ Bala's method sources (`../in_grasp_manipulation/src/problems/*.cpp`) are compil
 - `cpp/planner.{hpp,cpp}` is a port of the ROS service handler.
 - `cpp/bindings.cpp` is the pybind11 module.
 
-Each method variant (`rr_const`, `rr_cost`, and the benchmark baselines `ik_rigid`, `point_contact`) gets its own library and extension module. `pip install` is the normal way to build; the CMake build in `_skbuild/` is reused, so after editing C++ only changed files recompile on the next install. A standalone CMake build also runs the C++ smoke tests:
+Each method variant (`rr_const`, `rr_cost`, and the benchmark baselines `ik_rigid`, `point_contact`) gets its own library and extension module. `uv sync` is the normal way to build; the CMake build in `_skbuild/` is reused, so after editing C++ only changed files recompile on the next `uv sync` (or `uv run`). A standalone CMake build also runs the C++ smoke tests. It needs CMake ≥ 3.24 (Ubuntu 22.04 has 3.22, so this takes one from PyPI) and builds its own copy of the dependencies on the first configure:
 
 ```bash
 cd in_grasp_py
-conda run -n ihm cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH=$HOME/miniconda3/envs/ihm
-conda run -n ihm cmake --build build
-conda run -n ihm ctest --test-dir build --output-on-failure    # smoke tests, "no ROS headers" check
-conda run -n ihm build/in_grasp_smoke_rr_const [urdf] [ipopt|snopt] [libsnopt7_c_ppnf.so]
+cm() { uvx --from "cmake>=3.24" --with ninja "$@"; }   # CMake and Ninja from PyPI
+cm cmake -S . -B build -G Ninja
+cm cmake --build build
+cm ctest --test-dir build --output-on-failure    # smoke tests, "no ROS headers" check
+build/in_grasp_smoke_rr_const [urdf] [ipopt|snopt] [libsnopt7_c_ppnf.so]
 ```
 
 With `IN_GRASP_SNOPT_LIB` set when CMake configures, ctest also runs the smoke tests with SNOPT.
@@ -182,11 +182,12 @@ With `IN_GRASP_SNOPT_LIB` set when CMake configures, ctest also runs the smoke t
 | `src/in_grasp/gait2017.py`, `_gait2017_*` | his 2017 C++ gait servers (relocation; in-grasp sd, dpt, gait_traj) as his ROS services, and the reconstruction of their lost reachable-workspace hulls |
 | `src/in_grasp/bala_gait_bench.py`, `bala_provenance.py` | his loop over his 20 starts, and his recorded steps against each candidate server (M9 P3) |
 | `src/in_grasp/fit_objects.py`, `sdf.py`, `object_placements.json` | per-grasp fit of each YCB mesh's pose in Bala's object frame, signed-distance grids, the fitted poses |
-| `src/in_grasp/_<variant>` | extension modules (built from `cpp/`) |
+| `src/in_grasp/_<variant>` | extension modules (built from `cpp/`), with the bundled `libipopt`, `libpagmo`, `libpagmo_plugins_nonfree` |
+| `CMakeLists.txt`, `cmake/deps.cmake` | the C++ build; the pinned dependencies it builds on the first configure |
 | `cpp/` | planner shell, bindings, smoke test, vendored ll4ma pieces, SNOPT shim; `gait2017_*` (his 2017 gait servers' shells) and `third_party/bala2017/` (his 2017 C++ stack, ROS-free) |
-| `scripts/` | `install_ppnf.sh` (SNOPT plugin), `build_snopt.sh` (SNOPT, outside the repo), `build_pyopt.sh` (pyOpt with SNOPT, for Bala's Python servers) |
+| `scripts/` | `build_snopt.sh` (SNOPT, outside the repo), `build_pyopt.sh` (pyOpt with SNOPT, for Bala's Python servers), `build_pykdl.sh` (PyKDL, for Bala's Python gait code) |
 | `results/` | benchmark results; his gait loop's outcomes and step provenance (M9 P3) |
-| `tests/` | pytest suite (157 tests; SNOPT, pyOpt and C++ gait-server ones skip without them) |
+| `tests/` | pytest suite (157 tests; SNOPT, pyOpt, PyKDL, YCB-mesh and C++ gait-server ones skip without them) |
 
 ## Known issues
 

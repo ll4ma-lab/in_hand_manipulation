@@ -102,8 +102,8 @@ def load_server(name: str):
         return importlib.import_module(f"in_grasp._gait2017_{name}")
     except ImportError as e:
         raise ImportError(
-            f"in_grasp._gait2017_{name} is not built (needs PCL and pagmo_plugins_nonfree); install the "
-            "package with `pip install --no-build-isolation -e in_grasp_py` in the ihm env"
+            f"in_grasp._gait2017_{name} is not built (needs PCL, libpcl-dev, and the SNOPT plugin); "
+            "run `uv sync` in the in_hand_manipulation checkout"
         ) from e
 
 
