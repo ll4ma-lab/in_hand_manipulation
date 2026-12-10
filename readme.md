@@ -2,12 +2,30 @@
 
 Motion planning and feedback control for in-hand manipulation with an Allegro hand and BioTac tactile sensors.
 
-> **Migration in progress (branch `dev/gepetto`).** The in-grasp planner is being ported to Python 3 + viser without ROS. See [MIGRATION.md](MIGRATION.md) for the roadmap and status, and [docs/ROS_MIGRATION_TODO.md](docs/ROS_MIGRATION_TODO.md) for the deferred ROS work. The new code lives in [in_grasp_py/](in_grasp_py/).
+> **The in-grasp planner and Bala's finger-gaiting code now run on Python 3 without ROS**, as a [uv](https://docs.astral.sh/uv/) project with live [viser](https://viser.studio) demos. The new code lives in [in_grasp_py/](in_grasp_py/) (its [README](in_grasp_py/README.md) is the user guide); [MIGRATION.md](MIGRATION.md) has the architecture, findings and decision log, and [docs/ROS_MIGRATION_TODO.md](docs/ROS_MIGRATION_TODO.md) the deferred ROS work.
+
+## Quick start
+
+On Ubuntu 22.04, from the repo root:
+
+```bash
+sudo apt install build-essential gfortran libeigen3-dev libboost-all-dev libtbb-dev \
+  liborocos-kdl-dev liburdfdom-dev libmumps-seq-dev liblapack-dev \
+  libfcl-dev liboctomap-dev libpcl-dev libopenmpi-dev
+uv sync                  # builds the C++ planner (first run ~1.5 min)
+uv run in-grasp-demo     # live planner demo at http://localhost:8090
+uv run pytest
+```
+
+- No conda and no ROS are needed. The first `uv sync` also builds three pinned libraries Ubuntu lacks (IPOPT 3.14, pagmo2, the SNOPT plugin) into the build directory.
+- The planner uses IPOPT out of the box. For SNOPT, the solver Bala used, which reproduces his benchmark exactly, see [in_grasp_py/README.md § SNOPT](in_grasp_py/README.md#snopt). SNOPT is licensed, so it is never committed.
+- The object meshes (YCB `google_16k`) aren't in this repo. Set `IN_GRASP_YCB_ROOT` to a copy, or put a `gepetto_solvers` checkout next to this repo.
+- Other entry points: `uv run in-grasp-demo --replay` (Bala's stored trajectories), `uv run in-grasp-demo --gait` (his finger-gaiting runs), `uv run in-grasp-bench` (his benchmark).
 
 *Original author's note:* "This package contains research code that I am working on as part of my PhD program at the University of Utah. Visit my website for more information: <https://balakumar-s.github.io>" (Balakumar Sundaralingam, LL4MA Lab, University of Utah)
 
-This README is a repo audit written in Nov 2026 for someone who has never opened the repo and wants to understand it, run it or build on it.
-- "Builds" means it is enabled in the catkin build and its CMake targets exist. Nothing here has actually been compiled on a modern machine.
+The rest of this README is a repo audit, written in Nov 2026 (updated Dec 2026), for someone who has never opened the repo and wants to understand the original code, run it or build on it.
+- "Builds" means it is enabled in the catkin build and its CMake targets exist. None of the original catkin packages has been compiled on a modern machine; only [in_grasp_py/](in_grasp_py/) has.
 - Everything marked *(inferred)* was read from the code but not executed.
 
 ## Contents
@@ -37,7 +55,7 @@ This README is a repo audit written in Nov 2026 for someone who has never opened
 | **Physics** | **None.** The planners are purely kinematic; physics only enters through the real robot and sensors |
 | **Size** | 12 catkin packages, ~3,750 tracked files (mostly data), ~230 Python files, 227 commits (2015-12 → 2020-03) |
 | **Authors** | Balakumar Sundaralingam (almost all commits), Tucker Hermans (advisor) |
-| **State** | Not maintained since 2020. Only parts build; much is legacy or half-refactored. The **in-grasp planner** is the most complete and is the migration target |
+| **State** | The original ROS code is not maintained since 2020: only parts build, and much is legacy or half-refactored. The **in-grasp planner** (and Bala's 2017 finger-gaiting code) run again on Python 3 in [in_grasp_py/](in_grasp_py/), 2026 |
 
 **Finger and joint convention** (used everywhere):
 
@@ -79,9 +97,11 @@ Joint names are `{index,middle,ring,thumb}_joint_{0..3}`. With the arm, the 23-j
 | [in_hand_manipulation_pipeline](in_hand_manipulation_pipeline/) | infra | ✅ (srv only) | Early (2017) grasp pipeline around `allegro_driver` | `scripts/grasp_server.py` |
 | [grasp_gaits](grasp_gaits/) | regrasp | ❌ `CATKIN_IGNORE` | ICRA 2018 regrasp pipeline (Python + C++). Unbuildable as-is; the only copy of the full alternating planner | `python/automated_gait_planner.py` |
 | [old/](old/) | — | ❌ `CATKIN_IGNORE` | Archived `grasp_transitions`, `hand_task_controllers`. Safe to ignore | — |
-| [in_grasp_py/](in_grasp_py/) | migration | (not catkin) | New ROS-free Python 3 package. Viser replay viewer works (M1); the planner runs without ROS (M2, IPOPT) and is callable from Python as `in_grasp.Planner` (M3); live viser demo works (M4, `python -m in_grasp.viz`); with SNOPT the benchmark reproduces Bala's published results (M5); quickstart in its README (M6, all milestones done) | [in_grasp_py/README.md](in_grasp_py/README.md), [MIGRATION.md](MIGRATION.md) |
+| [in_grasp_py/](in_grasp_py/) | migration | (not catkin; a uv project, `uv sync`) | ROS-free Python 3 package, working. Bala's C++ in-grasp methods compiled unmodified and callable as `in_grasp.Planner`; live viser demo, replay and finger-gaiting viewers; with SNOPT his benchmark reproduces his published results; his 2017 gait loop runs with his own servers (M9) | [in_grasp_py/README.md](in_grasp_py/README.md), [MIGRATION.md](MIGRATION.md) |
 
 Other top-level files:
+- [pyproject.toml](pyproject.toml), `uv.lock`, `.python-version`: the uv project for `in_grasp_py/` (it sits at the repo root because the build also compiles sources from `in_grasp_manipulation/` and `in_hand_manipulation/`).
+- [MIGRATION.md](MIGRATION.md): the Python 3 port's plan, findings and decision log.
 - [docs/Doxyfile](docs/Doxyfile): Doxygen config.
 - [dev_notes.org](dev_notes.org): the author's regrasp refactor TODO.
 - `readme.org`: the original short readme, now superseded by this file.
@@ -90,13 +110,18 @@ Other top-level files:
 
 ## 4. Branches and history
 
+The repo lives at `github.com/ll4ma-lab/in_hand_manipulation` (it moved from Bitbucket `robot-learning`).
+
 | Branch | Last commit | Contents |
 |---|---|---|
-| **`dev/gepetto`** (local; work here) | 2026 | `regrasp_refactor_dev` + `sys_id_dev` merged (+ a no-op `master` merge), so it contains **every** remote branch |
-| `origin/regrasp_refactor_dev` | 2020-03-22 | Newest upstream: regrasp refactor onto `plan_env_utils`, friction experiments, surface normals |
-| `origin/sys_id_dev` | 2019-07-23 | In-grasp benchmarking: IK-rigid / point-contact baselines, RR-cost variant, ~1,500 data files. Never merged upstream |
-| `origin/fcl_dev` | 2019-05-11 | Tactile slip controller; contained in both of the above |
-| `origin/master` | 2019-04-08 | **Stale**; don't use |
+| **`main`** (default; work here) | 2026-12 | `regrasp_refactor_dev` + `sys_id_dev` merged (+ a no-op `master` merge), so it contains **every** other branch, plus the Python 3 port (`in_grasp_py/`). Named `dev/gepetto` until 2026-12 |
+| `regrasp_refactor_dev` | 2020-03-22 | Newest of Bala's branches: regrasp refactor onto `plan_env_utils`, friction experiments, surface normals |
+| `sys_id_dev` | 2019-07-23 | In-grasp benchmarking: IK-rigid / point-contact baselines, RR-cost variant, ~1,500 data files. Never merged upstream |
+| `fcl_dev` | 2019-05-11 | Tactile slip controller; contained in both of the above |
+| `master` | 2019-04-08 | **Stale**; don't use |
+| `uv-package` | 2026-12-10 | Already merged into `main`; can be deleted |
+
+`sys_id_dev` still keeps its data pickles in Git LFS, and those objects were never uploaded to GitHub, so checking it out fails with "Object does not exist on the server". Use `GIT_LFS_SKIP_SMUDGE=1 git checkout sys_id_dev`; its data files are then small pointer stubs. On `main` the same data are regular files, minus five objects that were lost ([§9](#9-data)).
 
 History highlights:
 - **2015–2017:** in-grasp planner (Python, pyOpt/SNOPT) and RSS experiments.
@@ -104,6 +129,7 @@ History highlights:
 - **2018:** C++ in-grasp planner, relaxed rigidity as inequality constraints, IROS fan challenge.
 - **2019:** collision library rework, tactile controllers, benchmarking.
 - **2019-11 → 2020-03:** regrasp refactor (unfinished) and friction experiments.
+- **2026-10 → 2026-12:** Python 3 + viser port of the in-grasp planner and the finger-gaiting code (`in_grasp_py/`, [MIGRATION.md](MIGRATION.md)); Git LFS dropped; uv packaging.
 
 ---
 
@@ -358,19 +384,16 @@ A hand-services server must be running for anything on hardware: either the `han
 - **Trajectories:** `in_grasp_manipulation/data/trajectories/reachable_poses/<method>/<Obj>_<k>_<idx>`. Space-separated text, one row of 16 joint angles per timestep. Other trajectory sets sit alongside, plus `trials/`, `weights/` and experiment CSVs.
 - **Benchmark results:** `in_grasp_manipulation/scripts/in_grasp_bih` and `in_grasp_ik` are CSVs (method, object, planning time, position/orientation error), not scripts.
 - **Duplicate tree:** `in_grasp_manipulation/data/` duplicates `in_hand_manipulation_data/data/in_grasp_manipulation/` (1,510 identical files, 2 extra). Code under `python/` reads the former and `scripts/` reads the latter.
-- **Git LFS:**
-  - `*.p` under `in_grasp_manipulation/` is tracked in LFS.
-  - **5 LFS objects were never uploaded** and remain pointer stubs: `relaxed_rigidity*.p` (in both data trees) and `in_grasp_manipulation/python/rss_data.hdf5`. Clones and merges that try to download them fail; use `GIT_LFS_SKIP_SMUDGE=1`, then `git lfs checkout`.
-  - `in_grasp_manipulation/python/.gitattributes` uses `*{p,hdf5}`, but gitattributes has no brace expansion, so it matches nothing.
+- **No Git LFS on `main`** (since 2026-12). The data pickles under `in_grasp_manipulation/` used to be LFS files, but their objects were never uploaded to GitHub. They are now regular git files (~6 MB). Five objects were lost everywhere and are deleted: `relaxed_rigidity.p`, `relaxed_rigidity_ilqr.p`, `relaxed_rigidity_ilqr_in_grasp.p`, `relaxed_rigidity_ilqr_joint.p` (each in both data trees) and `in_grasp_manipulation/python/rss_data.hdf5`. `sys_id_dev` still needs `GIT_LFS_SKIP_SMUDGE=1` ([§4](#4-branches-and-history)).
 - **Pickles** (`*.p`): Python 2 protocol-0 pickles, often containing ROS message objects. Under Python 3, load them with `encoding="latin1"` and the msg classes importable.
 - **Friction data:** `in_hand_controllers/scripts/friction_exp.p` (an early dataset; the final one is not in the repo).
-- **Meshes:** banana in `in_hand_manipulation/meshes/` and `grasp_gaits/data/object_models/`. Most other object meshes referenced by code (YCB, `/home/bala/object_models/…`) are not in the repo.
+- **Meshes:** banana in `in_hand_manipulation/meshes/` and `grasp_gaits/data/object_models/`. Most other object meshes referenced by code (YCB, `/home/bala/object_models/…`) are not in the repo; `in_grasp_py` reads YCB `google_16k` from `IN_GRASP_YCB_ROOT`.
 
 ---
 
 ## 10. Modifying and extending
 
-- **New work goes in [in_grasp_py/](in_grasp_py/)** (Python 3, no ROS). [MIGRATION.md](MIGRATION.md) explains the architecture: the original C++ method files are compiled unmodified and wrapped with pybind11.
+- **New work goes in [in_grasp_py/](in_grasp_py/)** (Python 3, no ROS; `uv sync` rebuilds it after C++ edits). [MIGRATION.md](MIGRATION.md) explains the architecture: the original C++ method files are compiled unmodified and wrapped with pybind11.
 - **Changing the in-grasp formulation:**
   - Edit or add a file that implements `opt_problems::optProblem`: `objFunction`, `objGradient`, `inEqConstraints`, `inEqGradient`, `bounds`, `gradient_sparsity`.
   - Keep `m_nic` and the sparsity pattern consistent with the constraint vector.
