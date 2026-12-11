@@ -151,7 +151,7 @@ uv run in-grasp-demo --replay   # options: --method {relaxed-rigidity,relaxed-po
 
 This steps through Bala's stored benchmark trajectories, which came from his older offline Python planner. It shows the Allegro hand, the object following the thumb, a translucent ghost at the desired pose, and the object's path. It's pure Python and doesn't use the C++ planner. Object meshes are placed with fitted per-grasp poses (`object_placements.json`, from `python -m in_grasp.fit_objects`: contacting fingertips on the surface, no hand penetration). The "Object alignment" folder shows and adjusts the placement.
 
-Object meshes come from YCB `google_16k`. The default location is a `gepetto_solvers` checkout next to this repo (`../gepetto_solvers`); set `IN_GRASP_YCB_ROOT` to point elsewhere. If a mesh is missing, only the object's axes are shown.
+Object meshes come from YCB `google_16k`. By default they are read from a `gepetto_solvers` checkout next to this repo (`../gepetto_solvers`) or in `../../gepetto_project/gepetto_solvers`, whichever exists first (`paths.YCB_CANDIDATES`); set `IN_GRASP_YCB_ROOT` to point elsewhere. If a mesh is missing, only the object's axes are shown.
 
 ## Finger-gaiting viewer
 

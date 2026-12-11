@@ -23,16 +23,25 @@ PLANNER_URDF = IN_GRASP_PKG / "urdf" / "allegro.urdf"
 ALLEGRO_V5_URDF = ASSET_ROOT / "allegro_v5" / "allegro_v5_right_b.urdf"
 DATA_ROOT = IN_GRASP_PKG / "data"
 
-# YCB google_16k meshes. Default points at the copy in this workspace's
-# gepetto_solvers checkout; set IN_GRASP_YCB_ROOT to use another.
-_DEFAULT_YCB = (
-    REPO_ROOT.parent
-    / "gepetto_solvers/python/gepetto_solvers/core/objects/ycb/ycb_data/google_16k"
+# YCB google_16k meshes. Without IN_GRASP_YCB_ROOT, the first existing
+# gepetto_solvers checkout among these is used: one next to this repo
+# (grasping_stack/gepetto_solvers) or the gepetto_project one beside
+# grasping_stack (~/git_repos/gepetto_project/gepetto_solvers).
+_YCB_SUBPATH = "gepetto_solvers/python/gepetto_solvers/core/objects/ycb/ycb_data/google_16k"
+YCB_CANDIDATES = (
+    REPO_ROOT.parent / _YCB_SUBPATH,
+    REPO_ROOT.parent.parent / "gepetto_project" / _YCB_SUBPATH,
 )
 
 
 def ycb_root() -> Path:
-    return Path(os.environ.get("IN_GRASP_YCB_ROOT", _DEFAULT_YCB))
+    env = os.environ.get("IN_GRASP_YCB_ROOT")
+    if env:
+        return Path(env).expanduser()
+    for candidate in YCB_CANDIDATES:
+        if candidate.is_dir():
+            return candidate
+    return YCB_CANDIDATES[0]
 
 
 # SNOPT's C API for pagmo_plugins_nonfree, as scripts/build_snopt.sh installs it (outside the repo;

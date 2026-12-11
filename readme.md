@@ -35,7 +35,7 @@ The demo starts Lightning Grasp's interpreter in a worker process. `LIGHTNING_GR
 
 ### Optional extras
 
-- **Object meshes.** The demos draw YCB `google_16k` meshes, which aren't in this repo, and the grasp demo's object list comes from them. Point `IN_GRASP_YCB_ROOT` at a copy, for example `export IN_GRASP_YCB_ROOT=~/git_repos/gepetto_project/gepetto_solvers/python/gepetto_solvers/core/objects/ycb/ycb_data/google_16k`. Without them, the grasp demo still takes a mesh file, the benchmark demo draws objects as axes, and the tests that need them skip.
+- **Object meshes.** The demos draw YCB `google_16k` meshes, which aren't in this repo, and the grasp demo's object list comes from them. They are found automatically in a `gepetto_solvers` checkout at `grasping_stack/gepetto_solvers` or `~/git_repos/gepetto_project/gepetto_solvers`; for any other copy, set `IN_GRASP_YCB_ROOT` to its `ycb_data/google_16k` folder. Without them, the grasp demo still takes a mesh file, the benchmark demo draws objects as axes, and the tests that need them skip.
 - **SNOPT.** SNOPT is the solver Bala used. It is licensed, so it is never committed. The planner uses IPOPT until SNOPT is built; then it switches to SNOPT automatically. To build it, put the SNOPT 7.5 source zip at `~/Downloads/snopt7.zip`, then run:
   ```bash
   bash in_grasp_py/scripts/build_snopt.sh   # installs to ~/.local/opt/snopt7
