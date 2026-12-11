@@ -92,7 +92,7 @@ def test_server_serves_the_client(app):
 
 def test_initial_plan(app):
     out = app.state["outcome"]
-    assert out.goal.row == 0 and out.seed == "two-stage"
+    assert out.key.row == 0 and out.seed == "two-stage"
     assert out.result.feasible and out.result.converged
     assert goal_error(out) < 5e-3
     assert len(out.q) == 10 * SUBSTEPS + 1
@@ -176,6 +176,6 @@ def test_goal_switch_plans_the_new_goal(app):
     app.gui.goal.value = app.gui.goal.options[40]
     assert app.worker.wait_idle(30)
     out = app.state["outcome"]
-    assert out.goal.row == 40 and out.goal.name in app.gui.info.content
-    np.testing.assert_allclose(app.control.position, out.goal.desired_pose[:3])
+    assert out.key.row == 40 and out.key.name in app.gui.info.content
+    np.testing.assert_allclose(app.control.position, out.key.desired_pose[:3])
     assert out.result.feasible and goal_error(out) < 5e-3

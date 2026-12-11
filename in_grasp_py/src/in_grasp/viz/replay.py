@@ -16,7 +16,8 @@ import numpy as np
 import viser
 
 from ..data import REPLAY_METHODS, Goal, load_joint_trajectory, load_replay_goals
-from ..kinematics import matrix_to_pose6, pose6_to_matrix, pose_error
+from ..hand import ALLEGRO_V4_BALA
+from ..kinematics import HandModel, matrix_to_pose6, pose6_to_matrix, pose_error
 from ..objects import mesh_placement
 from .common import AMBER, GREEN, RED, HandScene, Player, set_pose
 
@@ -27,7 +28,7 @@ def run_replay(
     """Start the replay viewer. With ``block=False`` return the server, GUI
     handles and state instead of serving forever (used by the smoke test)."""
     server = viser.ViserServer(host=host, port=port, verbose=False)
-    scene = HandScene(server)
+    scene = HandScene(server, HandModel(ALLEGRO_V4_BALA))  # Bala's stored trajectories: V4
     hand = scene.hand
 
     state: dict = {"goals": [], "goal": None, "q": None, "T_obj": None, "tip_pos": None}

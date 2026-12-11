@@ -9,6 +9,7 @@ import threading
 import numpy as np
 import pytest
 
+from in_grasp.hand import ALLEGRO_V4_BALA
 from in_grasp import PRESETS, VARIANTS, Config, Planner, Request, SolverOptions, plan_two_stage
 from in_grasp.data import load_goal_poses
 from in_grasp.kinematics import JOINT_NAMES, HandModel, pose_error
@@ -24,7 +25,7 @@ SOLVE_ROWS = (0, 20, 40, 60, 80)
 
 @pytest.fixture(scope="module")
 def planners():
-    return {v: Planner(variant=v) for v in VARIANTS}
+    return {v: Planner(variant=v, hand=ALLEGRO_V4_BALA) for v in VARIANTS}
 
 
 @pytest.fixture(scope="module")
@@ -34,7 +35,7 @@ def planner(planners):
 
 @pytest.fixture(scope="module")
 def hand():
-    return HandModel()
+    return HandModel(ALLEGRO_V4_BALA)
 
 
 @pytest.fixture(scope="module")

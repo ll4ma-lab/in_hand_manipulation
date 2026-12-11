@@ -30,6 +30,7 @@ dependencies = [
 [project.scripts]
 in-grasp-demo = "in_grasp.viz.__main__:main"
 in-grasp-bench = "in_grasp.bench:main"
+in-grasp-grasps = "in_grasp.grasps.__main__:main"
 
 [dependency-groups]
 dev = ["pytest"]
@@ -61,3 +62,4 @@ IN_GRASP_BUILD_TOOLS = "OFF"  # C++ smoke tests are for the standalone CMake bui
 testpaths = ["in_grasp_py/tests"]
 # Bala's 2017 code (in_grasp.bala) uses np.matrix throughout; it is kept as is.
 filterwarnings = ["ignore:the matrix subclass is not the recommended way:PendingDeprecationWarning"]
+markers = ["gpu: needs Lightning Grasp's environment and a CUDA GPU (skipped without them)"]

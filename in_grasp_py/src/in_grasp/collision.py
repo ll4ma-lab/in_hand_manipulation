@@ -15,6 +15,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 from .binvox import cached_binvox
+from .hand import ALLEGRO_V4_BALA
 from .kinematics import PALM_FRAME, HandModel
 from .paths import PLANNER_URDF
 
@@ -45,7 +46,7 @@ def pose7(T: np.ndarray) -> list[float]:
 class HandCollision:
     def __init__(self, links=BALA_LINKS, resolution: float = 0.002, hand: HandModel | None = None):
         self.links = tuple(links)
-        self.hand = hand if hand is not None else HandModel()
+        self.hand = hand if hand is not None else HandModel(ALLEGRO_V4_BALA)  # V4 only (primitive collisions)
         self.env = _gait_module().HandEnv(str(PLANNER_URDF), list(self.links), resolution)
         self.resolution = resolution
 

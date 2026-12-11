@@ -27,6 +27,8 @@ import trimesh
 import viser
 from scipy.spatial.transform import Rotation, Slerp
 
+from ..hand import ALLEGRO_V4_BALA
+from ..kinematics import HandModel
 from ..gait_data import GaitRun, available_gait_runs, load_gait_run
 from ..paths import ycb_root
 from .common import AMBER, GREEN, RED, HandScene, Player
@@ -152,7 +154,7 @@ def run_gait(host: str = "0.0.0.0", port: int = 8090, run: str | None = None, bl
     if not runs:
         raise RuntimeError("No gait runs available: the YCB meshes of the gait objects are missing (IN_GRASP_YCB_ROOT)")
     server = viser.ViserServer(host=host, port=port, verbose=False)
-    scene = HandScene(server)
+    scene = HandScene(server, HandModel(ALLEGRO_V4_BALA))  # Bala's gait runs: V4
     scene.goal_frame.visible = False
     hand = scene.hand
 

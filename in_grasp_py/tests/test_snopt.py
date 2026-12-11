@@ -6,6 +6,7 @@ import os
 import numpy as np
 import pytest
 
+from in_grasp.hand import ALLEGRO_V4_BALA
 from in_grasp import PRESETS, Planner, Request, SolverOptions, plan_two_stage
 from in_grasp.bench import REFERENCE, read_csv, run
 from in_grasp.data import load_goal_poses
@@ -16,7 +17,7 @@ pytest.importorskip(
     "in_grasp._rr_const", reason="extension modules not built: uv sync"
 )
 SNOPT_LIB = snopt_library() or ""
-if not (Planner(variant="rr_const").has_snopt and os.path.isfile(SNOPT_LIB)):
+if not (Planner(variant="rr_const", hand=ALLEGRO_V4_BALA).has_snopt and os.path.isfile(SNOPT_LIB)):
     pytest.skip(
         "needs SNOPT: scripts/build_snopt.sh, IN_GRASP_SNOPT_LIB", allow_module_level=True
     )
@@ -42,7 +43,7 @@ def test_reproduces_bala_results(method, p_tol, o_tol):
 def test_rr_const_needs_the_shift_under_snopt():
     """rr_const's squared rigidity inequalities make SNOPT stop at the start point; the default
     (shift for rr_const) solves it."""
-    planner = Planner(variant="rr_const")
+    planner = Planner(variant="rr_const", hand=ALLEGRO_V4_BALA)
     req = Request.from_goal(load_goal_poses()[0], weights=PRESETS["rr"])
     p0, _ = pose_error(req.object_pose, req.desired_object_pose)
 
@@ -55,7 +56,7 @@ def test_rr_const_needs_the_shift_under_snopt():
 
 
 def test_extra_options_reach_snopt():
-    planner = Planner(variant="rr_cost")
+    planner = Planner(variant="rr_cost", hand=ALLEGRO_V4_BALA)
     req = Request.from_goal(load_goal_poses()[0], weights=PRESETS["rr"], T=10)
     res = planner.plan(req, snopt(integer_options={"Major iterations limit": 1}))
     assert res.solver_status == 32  # major iteration limit reached

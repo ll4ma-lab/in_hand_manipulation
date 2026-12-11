@@ -30,6 +30,7 @@ is to run it from Python 3 and drive interactive [viser](https://viser.studio) d
 | M9 Faithful gait port | **done** (2026-11-05) | ~2–3 wk | Port his 2017 gait code as is: Python 3 copies of his Python (on pyOpt + his SNOPT build), his C++ servers compiled unmodified; establish which produced his recorded runs |
 
 | M10 His older Python in-grasp planner | later (not scheduled) | ? | The planner that produced the stored benchmark trajectories, ported as is like M9 |
+| M11 Lightning Grasp grasp demo on the Allegro V5 | **done** (2026-12-10) | ~2 d | The main demo: Lightning Grasp grasps → his planner, in viser; one hand model (the lab's Allegro V5) for grasping, planning and display |
 
 Rough total: 2.5–4 weeks for one developer.
 
@@ -763,8 +764,30 @@ So the recorded runs came from his C++ relocation and in-grasp servers (F5). His
 ### M10 His older Python in-grasp planner (later; user's choice 2026-11-04)
 His Python in-grasp planner that produced the stored benchmark trajectories (`in_grasp_manipulation/data/trajectories`), ported as is like M9: minimal-diff Python 3 copies on pyOpt (F3), with the provenance check of `in_grasp.bala.vendor`. Not scheduled.
 
-### Future work
-Tracked here; not scheduled.
+### M11 Lightning Grasp grasp demo on the Allegro V5 (2026-12-10)
+The planner needs a stable initial grasp; his benchmark had 21. [Lightning Grasp](../lightning-grasp) (`lygra`), in the same workspace, generates fingertip grasps on any mesh in seconds. M11 makes it the planner's source of grasps and the main demo (`in-grasp-demo`; his benchmark demo moves to `--benchmark`).
+
+**One hand model.** Lightning Grasp shipped the stock SimLab Allegro V4, and Bala's planner an ll4ma V4 whose thumb mount he edited by hand (yawed 8.7° and moved 3 mm; the stock values are commented out in `allegro.urdf`), with limits about 0.1 rad wider. The same joints put the thumb tips 22–25 mm apart. Neither is the lab's hand, an Allegro V5 (Type B) with other finger lengths (index 17.0 / 43.1 / 38.0 mm vs 16.4 / 54.0 / 38.4) and a thumb base about 2 cm away. The user chose the V5 for the whole pipeline.
+- `scripts/make_allegro_v5.py` extracts it from `ll4ma-lab/allegro_hand_ros2_v5` at the commit `builder` pins into `src/in_grasp/assets/allegro_v5/`. The edits: `palm_link` as the root; no `<dynamics>` or palm inertial; relative mesh paths; four frame-only `link_*_0_contact` links at the fingertip hemisphere centres, derived as play2perfect does (14 mm radius). A test checks every joint against the lab robot's URDF, and that the asset regenerates byte for byte.
+- `hand.py`: `HandSpec`, `ALLEGRO_V5` (default) and `ALLEGRO_V4_BALA` (his benchmark, gait code and their demos, which are V4 data). `HandModel`, `Planner` (`Config.for_hand`) and `HandScene` take a spec. No C++ change: the shell already takes every frame and joint name from `Config` and the limits from the URDF. On the V5, KDL FK equals yourdfpy's to 4e-16.
+
+**Lightning Grasp in a worker.** It needs Python 3.9, torch and CUDA, so `grasps/lg_worker.py` runs under its interpreter, started and kept by `grasps.LightningGrasp` (JSON lines; Lightning Grasp's own stdout goes to a log). The worker registers the V5 with Lightning Grasp (`RobotFactory.register`), reading the same URDF; the lightning-grasp repo isn't modified. The V5 class:
+- contacts: the four tip links (their meshes' convex hulls), backs disabled; the palm only when asked;
+- the canonical placement box: Lightning Grasp's V4 box moved with the fingertips (8 mm closer to the palm, 25 mm lower);
+- a self-collision whitelist: same-finger links that aren't parent and child, and the palm against each finger's first two links. The V5's collision geometry is its full meshes, and those hulls overlap near shared joints in ordinary poses.
+- `np.float` / `np.int` shims for urdfpy 0.0.22, which parses the V5's material colours with them.
+- GPU memory is freed after each request (`gc` + `empty_cache`); without it, the 8th object in one worker ran out of memory. The client restarts the worker after any CUDA error.
+
+Kept grasps: thumb in contact (his methods carry the object with the thumb), no palm contact, force closure at μ = 0.5 (`lygra.grasp_metrics`), joints within limits, contact error ≤ 3 mm; near-duplicates dropped; the best 200 by ε. A grasp's `q` is in planner order and its `object_pose` is the mesh frame in `palm_link`, so it is directly a `Request`. Cache: `~/.cache/in_grasp/grasps`, keyed by mesh and hand-URDF contents and the settings except the seed (Regenerate replaces the entry). On Bala's ten objects: 378–4740 raw grasps, 177–200 kept, 2.5–12.6 s each after the first (about 25 s, preparing the hand). The contacts lie on the planner's own fingertips (GPU test), a median 14.5 mm from the contact-frame centres.
+
+**The demo** (`viz/grasp_demo.py`): object (Bala's ten, every YCB object ≤ 12 cm, or a mesh file), Lightning Grasp settings, grasp by rank (ε, contact-finger joint margin, all-joint margin) with contacts and normals drawn, goal gizmo, and the shared planner panel. The planning worker, job types, solve and Planner panel moved from `live.py` to `viz/planning.py`, shared by both demos. The Result folder adds each contact fingertip's gap to the surface at the start and end (`sdf.py`).
+
+**Findings.**
+- *Reachable goals.* His methods carry the object rigidly with the thumb tip, so a grasp reaches exactly only the poses its four thumb joints produce. On such goals (thumb joints moved up to 0.25 rad; median 20 mm, 13°), the planner gets within 2 mm and 2° on 95–98 % of 240 (Apple, Banana, Tuna × top-20 grasps × 4). Small arbitrary goals (5 mm along a palm axis, 10° about one) succeed 16–24 % at the same tolerance: translations along x/y often, rotations about palm x/y almost never. His V4 benchmark (79 % at that tolerance) uses recorded, reachable goals. The demo's **Random reachable goal** button makes such goals.
+- *Joint limits.* The V5's ranges are narrow (index abduction ±0.3 rad) and many high-ε grasps sit at a limit; about 60 % of failed arbitrary goals end with a contact-finger joint at a limit. Sorting by contact-finger joint margin helps on the Apple (18 → 24 %), not overall.
+- *Tip shape.* The V5 tip cap is flatter than a hemisphere (a sphere fit to the cap gives 10.4 mm); the 14 mm radius is the bounds-based value play2perfect and `builder` use, so the surface gaps carry about 1–2 mm of shape and SDF (2 mm grid) error.
+
+
 - **F1 ROS Noetic node** wrapping the `in_grasp` core library, keeping `InGraspManipulation.srv`. Then **F2 Humble**. See [docs/ROS_MIGRATION_TODO.md](docs/ROS_MIGRATION_TODO.md).
 - **F3 Finger relocation.** *(Now M8.)* `finger_relocation/src/problem/finger_gait.cpp` has compile errors at HEAD (undeclared `dist_thresh`/`obj_pose_err`, a stray `)`), and its sparsity work is unfinished. Port it with the same shell/binding pattern once it's fixed.
 - **F4 Collision checking.** It's a no-op today (`collision_constraints.cpp` stubs). One option is fpte's cuRobo sphere checker.
@@ -958,6 +981,12 @@ Everything else (≈200 Python 2 files) stays untouched as legacy.
 | 2026-11-02 | Python dataclasses are the public API; the bound C++ structs are internal | One set of types for every variant, NumPy in and out, and validation messages that name the field |
 | 2026-11-02 | IPOPT's MUMPS runs on one OpenMP thread during `plan()` | 2× faster on these problem sizes and bitwise-reproducible results (M3 findings) |
 | 2026-11-02 | Install with `pip install --no-build-isolation -e in_grasp_py` | Uses the conda env's build tools and C++ libraries; no downloads |
+| 2026-12-10 | The pipeline (Lightning Grasp, planner, viewers) uses one hand model, the lab's Allegro V5 right hand, from one URDF; Bala's V4 stays only for his benchmark and gait code | User's choice (M11): the lab robot's hand; his data is V4 |
+| 2026-12-10 | Lightning Grasp runs in a persistent worker process under its own interpreter; the lightning-grasp repo is not modified (the V5 is registered from the worker) | Its Python 3.9 + torch + CUDA environment can't share in_grasp's 3.11 one; preparing the hand costs about 8 s, so the worker stays up |
+| 2026-12-10 | Grasps are generated on demand from the demo and cached on disk; `in-grasp-grasps` precomputes | User's choice; cached objects need no GPU |
+| 2026-12-10 | Kept grasps exclude palm contacts by default (thumb in contact, force closure, within limits) | His methods move the object with the fingertips; a palm contact makes in-grasp motion meaningless |
+| 2026-12-10 | Contact frames are frame-only links at the bounds-based fingertip hemisphere centres (14 mm) | play2perfect's and `builder`'s convention for this hand; his method treats the tip frame as the contact |
+| 2026-12-10 | The demo offers thumb-reachable goals (Random reachable goal) instead of changing his method | Free 6-D goals are mostly outside a grasp's thumb-reachable set (M11 findings) |
 
 ---
 
@@ -999,4 +1028,5 @@ Everything else (≈200 Python 2 files) stays untouched as legacy.
 - 2026-11-05: M9 P3: step-level provenance (his relocations = his final C++ server: 87 % of 620 steps at its median cost vs 16 % for his Python server) and loop validation (his C++ relocation + gait_traj servers converge on 9–14 of 20 starts per seed, his 12; 76 % per-loop agreement; sd/dpt with fixes 0–7). P4: the gait viewer plans a run with his loop and servers.
 - 2026-11-05: M9 P5: README (his gait loop, the viewer's planning), M10 recorded as later work; M9 done except the ppnf comparison.
 - 2026-11-05: M9 P2 closed: his ppnf fork's `evolve` and his 2017 snopt-interface C API match upstream ppnf and our shim, so the SNOPT path doesn't explain rr_const's need for the shift (his pagmo2 fork is the remaining unchecked piece). M9 done.
+- 2026-12-10: M11: Lightning Grasp grasp demo on the Allegro V5 (the new `in-grasp-demo`; `--benchmark` for his). One hand model: `assets/allegro_v5/` (from ll4ma's V5 at `builder`'s commit, checked against the lab robot), `hand.py` specs, V5 the default; his V4 for his benchmark and gait code. `grasps/` (Lightning Grasp worker, client, cache, `in-grasp-grasps`), `objects.catalog()`, `viz/grasp_demo.py`, `viz/planning.py` (shared with the benchmark demo). 184 tests (27 new, one GPU). On thumb-reachable goals the planner gets within 2 mm / 2° 95–98 % of the time on the V5.
 - 2026-12-10: The repo becomes a uv project (`pyproject.toml` at the root, `uv sync`, `uv.lock`) built against Ubuntu 22.04's C++ libraries; the conda env, `environment.yml` and `install_ppnf.sh` are gone. `cmake/deps.cmake` builds IPOPT 3.14.19, pagmo2 2.20.0 and ppnf @687a453 on the first configure; SNOPT, pyOpt and a new `build_pykdl.sh` (PyKDL 1.5.1) build with the system compilers. Fixes for Ubuntu's older libraries: ppnf on Boost 1.74 (`boost::dll::import`), `urdf_parser.h` from urdfdom 3, MPI for Ubuntu's VTK. 157 tests pass, as in the conda env; ctest 5/5. The SNOPT benchmark is bit for bit the 2026-11-03 one (all 500 solves); with IPOPT the relaxed methods are within 0.6 mm goal for goal, and the baselines, which IPOPT already solved poorly, move within tolerance (ik-rigid success 42 → 38 %, point-contact 2 → 1 %) with Ubuntu's MUMPS 5.4 and reference LAPACK.

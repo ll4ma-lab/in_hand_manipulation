@@ -26,6 +26,7 @@ from typing import Sequence
 
 import numpy as np
 
+from .hand import DEFAULT_HAND, HANDS, HandSpec
 from .paths import PLANNER_URDF, snopt_library
 
 VARIANTS = ("rr_const", "rr_cost", "ik_rigid", "point_contact")
@@ -123,7 +124,8 @@ def available_variants() -> list[str]:
 
 @dataclass
 class Config:
-    """Robot model; defaults are in_grasp_manipulation/config/robot/allegro.yaml."""
+    """Robot model for the C++ planner. The defaults are Bala's V4 (``allegro.yaml``); use
+    :meth:`for_hand`, as :class:`Planner` does, to get a :class:`~in_grasp.hand.HandSpec`'s."""
 
     urdf_path: str | Path = PLANNER_URDF
     base_frames: tuple[str, ...] = ("palm_link",) * 4
@@ -137,6 +139,16 @@ class Config:
         for f in ("index", "middle", "ring", "thumb")
         for link in ("link_0", "link_1", "link_2", "tip")
     )
+
+    @classmethod
+    def for_hand(cls, hand: HandSpec) -> Config:
+        return cls(
+            urdf_path=hand.urdf,
+            base_frames=(hand.palm_frame,) * 4,
+            ee_frames=hand.contact_frames,
+            joint_names=hand.joint_names,
+            link_names=hand.collision_links,
+        )
 
 
 @dataclass
@@ -250,8 +262,19 @@ def _array(name: str, value, shape: tuple[int, ...]) -> np.ndarray:
 class Planner:
     """The relaxed-rigidity planner compiled with one method variant."""
 
-    def __init__(self, config: Config | None = None, variant: str = DEFAULT_VARIANT):
-        self.config = config if config is not None else Config()
+    def __init__(
+        self, config: Config | None = None, variant: str = DEFAULT_VARIANT, hand: HandSpec | None = None
+    ):
+        """``hand`` (default :data:`~in_grasp.hand.DEFAULT_HAND`, the Allegro V5) sets the robot model
+        unless ``config`` is given."""
+        if config is None:
+            self.hand = hand if hand is not None else DEFAULT_HAND
+            config = Config.for_hand(self.hand)
+        else:
+            self.hand = hand if hand is not None else next(
+                (h for h in HANDS.values() if Config.for_hand(h) == config), None
+            )
+        self.config = config
         self.variant = variant
         self._ext = load_variant(variant)
         cfg = self._ext.Config()

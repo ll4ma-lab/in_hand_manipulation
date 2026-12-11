@@ -24,6 +24,7 @@ import numpy as np
 from .data import load_goal_poses
 from .metrics import matrix_pose_err, pose_err
 from .paths import IN_GRASP_PKG, snopt_library
+from .hand import ALLEGRO_V4_BALA
 from .planner import PRESETS, Planner, Request, SolverOptions, plan_two_stage
 
 REFERENCE = IN_GRASP_PKG / "scripts" / "in_grasp_bih"
@@ -59,7 +60,7 @@ def run(
     """Plan the benchmark goals for ``method``; one record per goal."""
     default_variant, preset = METHODS[method]
     variant = variant or default_variant
-    planner = Planner(variant=variant)
+    planner = Planner(variant=variant, hand=ALLEGRO_V4_BALA)  # Bala's benchmark is V4 data
     goals = load_goal_poses("relaxed-rigidity")
     records = []
     for g in goals if rows is None else [goals[i] for i in rows]:

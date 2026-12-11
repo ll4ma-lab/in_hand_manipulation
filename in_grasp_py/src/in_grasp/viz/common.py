@@ -20,7 +20,7 @@ import viser
 from viser.extras import ViserUrdf
 
 from ..assets import load_hand_urdf
-from ..kinematics import JOINT_NAMES, HandModel, matrix_to_wxyz_position
+from ..kinematics import HandModel, matrix_to_wxyz_position
 from ..objects import load_object_mesh
 
 GREY, AMBER, GREEN, RED = "#6b7280", "#ca8a04", "#16a34a", "#dc2626"
@@ -47,11 +47,14 @@ class HandScene:
         server.initial_camera.position = (0.28, -0.28, 0.22)
         server.initial_camera.look_at = (0.07, 0.0, 0.03)
 
-        # Hand: URDF root (allegro_mount) placed so that palm_link is the world frame.
+        # Hand: URDF root (V4: allegro_mount; V5: palm_link) placed so that palm_link is the world frame.
         hand_root = server.scene.add_frame("/hand", show_axes=False)
         set_pose(hand_root, self.hand.palm_T_root())
-        self.urdf = ViserUrdf(server, urdf_or_path=load_hand_urdf(load_meshes=True), root_node_name="/hand")
-        self._to_vis = np.array([JOINT_NAMES.index(n) for n in self.urdf.get_actuated_joint_names()])
+        self.urdf = ViserUrdf(
+            server, urdf_or_path=load_hand_urdf(self.hand.spec.urdf, load_meshes=True), root_node_name="/hand"
+        )
+        names = self.hand.spec.joint_names
+        self._to_vis = np.array([names.index(n) for n in self.urdf.get_actuated_joint_names()])
         server.scene.add_frame("/palm", axes_length=0.03, axes_radius=0.0012)
 
         self.obj_frame = server.scene.add_frame("/object", axes_length=0.04, axes_radius=0.0015)

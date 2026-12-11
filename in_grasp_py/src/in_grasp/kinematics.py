@@ -1,6 +1,7 @@
 """Hand kinematics and pose conventions shared with the C++ planner.
 
 Conventions (matching in_grasp_server.cpp and Bala's Python tools):
+- The hand is an :class:`in_grasp.hand.HandSpec`, by default :data:`~in_grasp.hand.ALLEGRO_V5`.
 - Poses are expressed in ``palm_link``.
 - A 6-vector pose is ``[x, y, z, roll, pitch, yaw]`` with ROS
   ``tf.transformations`` static-XYZ Euler angles (scipy ``"xyz"``).
@@ -16,9 +17,11 @@ import yourdfpy
 from scipy.spatial.transform import Rotation
 
 from .assets import load_hand_urdf
+from .hand import ALLEGRO_V4_BALA, DEFAULT_HAND, FINGERS, HandSpec
 
-FINGERS = ("index", "middle", "ring", "thumb")
-JOINT_NAMES = tuple(f"{f}_joint_{j}" for f in FINGERS for j in range(4))
+# Bala's V4 names, for the legacy V4-only code (gait data, collision, fit_objects); hand-generic code
+# uses HandModel.spec.
+JOINT_NAMES = ALLEGRO_V4_BALA.joint_names
 PALM_FRAME = "palm_link"
 THUMB = 3
 
@@ -56,13 +59,16 @@ def pose_error(T_a: np.ndarray, T_b: np.ndarray) -> tuple[float, float]:
 
 
 class HandModel:
-    """Forward kinematics of the planner's Allegro URDF (no meshes)."""
+    """Forward kinematics of a hand's URDF (no meshes); ``tip`` frames are its contact frames."""
 
-    def __init__(self, urdf: yourdfpy.URDF | None = None):
-        self.urdf = urdf if urdf is not None else load_hand_urdf(load_meshes=False)
+    def __init__(self, spec: HandSpec | None = None, urdf: yourdfpy.URDF | None = None):
+        self.spec = spec if spec is not None else DEFAULT_HAND
+        self.urdf = urdf if urdf is not None else load_hand_urdf(self.spec.urdf, load_meshes=False)
         names = list(self.urdf.actuated_joint_names)
-        self._to_urdf = np.array([names.index(n) for n in JOINT_NAMES])
+        self._to_urdf = np.array([names.index(n) for n in self.spec.joint_names])
         self._n = len(names)
+        self.lower = np.array([self.urdf.joint_map[n].limit.lower for n in self.spec.joint_names])
+        self.upper = np.array([self.urdf.joint_map[n].limit.upper for n in self.spec.joint_names])
 
     def urdf_cfg(self, q: np.ndarray) -> np.ndarray:
         """Reorder a canonical 16-vector into the URDF's actuated-joint order."""
@@ -72,16 +78,16 @@ class HandModel:
 
     def tip_transform(self, q: np.ndarray, finger: int) -> np.ndarray:
         self.urdf.update_cfg(self.urdf_cfg(q))
-        return np.asarray(self.urdf.get_transform(f"{FINGERS[finger]}_tip", PALM_FRAME))
+        return np.asarray(self.urdf.get_transform(self.spec.contact_frames[finger], self.spec.palm_frame))
 
     def tip_transforms(self, q: np.ndarray) -> np.ndarray:
         """(4, 4, 4) fingertip transforms in the palm frame, indexed by finger."""
         self.urdf.update_cfg(self.urdf_cfg(q))
-        return np.stack([self.urdf.get_transform(f"{f}_tip", PALM_FRAME) for f in FINGERS])
+        return np.stack([self.urdf.get_transform(f, self.spec.palm_frame) for f in self.spec.contact_frames])
 
     def palm_T_root(self) -> np.ndarray:
-        """Pose of the URDF root link (``allegro_mount``) in the palm frame."""
-        return np.asarray(self.urdf.get_transform(self.urdf.base_link, PALM_FRAME))
+        """Pose of the URDF root link in the palm frame (V4: ``allegro_mount``; V5: the palm itself)."""
+        return np.asarray(self.urdf.get_transform(self.urdf.base_link, self.spec.palm_frame))
 
     def object_trajectory(
         self, q_traj: np.ndarray, T_obj0: np.ndarray, rigid_finger: int = THUMB

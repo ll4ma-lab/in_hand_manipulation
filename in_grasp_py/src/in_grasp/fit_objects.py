@@ -25,6 +25,7 @@ from scipy.optimize import least_squares
 from scipy.spatial.transform import Rotation
 
 from .data import REPLAY_METHODS, load_goal_poses
+from .hand import ALLEGRO_V4_BALA
 from .kinematics import FINGERS, PALM_FRAME, HandModel, matrix_to_pose6, pose6_to_matrix
 from .objects import PLACEMENTS_FILE, YCB_MESHES, base_name, mesh_file
 from .sdf import SignedDistanceGrid
@@ -148,7 +149,7 @@ def main() -> None:
     parser.add_argument("--out", default=str(PLACEMENTS_FILE))
     args = parser.parse_args()
 
-    hand = HandModel()
+    hand = HandModel(ALLEGRO_V4_BALA)  # Bala's grasps: V4
     entries = []
     if args.objects and Path(args.out).exists():
         with open(args.out) as f:

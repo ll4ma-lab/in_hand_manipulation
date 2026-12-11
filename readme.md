@@ -2,6 +2,8 @@
 
 Balakumar Sundaralingam's relaxed-rigidity in-grasp manipulation planner and finger-gaiting code for the Allegro hand (LL4MA Lab, University of Utah, 2015–2020), running on Python 3 without ROS, with live [viser](https://viser.studio) demos.
 
+- **The grasp demo (main demo).** [Lightning Grasp](../lightning-grasp) generates fingertip grasps on an object; you pick one, drag a goal pose, and Bala's planner moves the object there from that grasp.
+- **One hand model.** Lightning Grasp, the planner and the viewers all use one URDF: the lab's Allegro V5 right hand, the same hand as the Med 14 robot in `builder` and play2perfect ([in_grasp_py/src/in_grasp/assets/allegro_v5/](in_grasp_py/src/in_grasp/assets/allegro_v5/NOTICE.md)). Bala's Allegro V4 is kept only to reproduce his benchmark.
 - **The in-grasp planner.** Bala's C++ method sources are compiled unmodified and called from Python. With SNOPT, it reproduces his published benchmark.
 - **Bala's 2017 finger-gaiting loop.** It runs with his own C++ servers.
 - **Code layout.** The Python 3 code is in [in_grasp_py/](in_grasp_py/). The rest of the repo is the original ROS 1 code ([overview below](#legacy-code), [details in LEGACY.md](LEGACY.md)).
@@ -21,9 +23,19 @@ uv sync
 
 The first `uv sync` takes about 1.5 minutes. It builds the C++ planner, plus three pinned libraries Ubuntu doesn't provide (IPOPT 3.14, pagmo2 and the SNOPT plugin), into `in_grasp_py/_skbuild/`. Later runs reuse them, and rebuild only when C++ sources change.
 
+### Lightning Grasp (for the grasp demo)
+
+The grasp demo gets its grasps from [Lightning Grasp](../lightning-grasp), which needs its own environment (Python 3.9, PyTorch, a CUDA GPU). Clone it next to this repo and set it up once:
+
+```bash
+cd ../lightning-grasp && uv sync && cd -
+```
+
+The demo starts Lightning Grasp's interpreter in a worker process. `LIGHTNING_GRASP_ROOT` and `LIGHTNING_GRASP_PYTHON` point at another checkout or interpreter. Grasps are cached in `~/.cache/in_grasp/grasps`, so cached objects work without a GPU. `uv run in-grasp-grasps --objects benchmark` precomputes them; the first object takes about 25 s (preparing the hand), later ones 3–12 s.
+
 ### Optional extras
 
-- **Object meshes.** The viewers draw YCB `google_16k` meshes, which aren't in this repo. Point `IN_GRASP_YCB_ROOT` at a copy, for example `export IN_GRASP_YCB_ROOT=~/git_repos/gepetto_project/gepetto_solvers/python/gepetto_solvers/core/objects/ycb/ycb_data/google_16k`. Without them, objects are drawn as axes, and the tests that need them skip.
+- **Object meshes.** The demos draw YCB `google_16k` meshes, which aren't in this repo, and the grasp demo's object list comes from them. Point `IN_GRASP_YCB_ROOT` at a copy, for example `export IN_GRASP_YCB_ROOT=~/git_repos/gepetto_project/gepetto_solvers/python/gepetto_solvers/core/objects/ycb/ycb_data/google_16k`. Without them, the grasp demo still takes a mesh file, the benchmark demo draws objects as axes, and the tests that need them skip.
 - **SNOPT.** SNOPT is the solver Bala used. It is licensed, so it is never committed. The planner uses IPOPT until SNOPT is built; then it switches to SNOPT automatically. To build it, put the SNOPT 7.5 source zip at `~/Downloads/snopt7.zip`, then run:
   ```bash
   bash in_grasp_py/scripts/build_snopt.sh   # installs to ~/.local/opt/snopt7
@@ -40,23 +52,34 @@ The first `uv sync` takes about 1.5 minutes. It builds the C++ planner, plus thr
 
 | Command | What it does |
 |---|---|
-| `uv run in-grasp-demo` | Live planner at http://localhost:8090. Drag the goal gizmo; the hand replans and animates. Options: `--variant`, `--goal`, `--port` |
+| `uv run in-grasp-demo` | The grasp demo at http://localhost:8090 (Allegro V5). Pick an object (hand-sized YCB objects, Bala's ten first, or a mesh file) and one of its Lightning Grasp grasps, then drag the goal gizmo or press **Random reachable goal**; the planner moves the object from the grasp and reports how far each fingertip drifts from the surface. Options: `--object`, `--variant`, `--port` |
+| `uv run in-grasp-demo --benchmark` | The benchmark demo: Bala's 100 benchmark goals on his Allegro V4, replanned live as you drag the goal. Options: `--goal`, `--variant` |
+| `uv run in-grasp-grasps --objects benchmark` | Precomputes Lightning Grasp grasps into the demo's cache (`hand-sized`, names, or `--mesh FILE`; `--n-contact 4`, `--force`) |
 | `uv run in-grasp-demo --replay` | Steps through Bala's stored benchmark trajectories |
 | `uv run in-grasp-demo --gait` | Plays Bala's recorded finger-gaiting runs, and plans new ones with his gait loop |
 | `uv run in-grasp-bench --solver snopt` | Reruns Bala's 100-goal benchmark for all five methods and compares with his results (~2.5 min with SNOPT, ~15 min with IPOPT) |
-| `uv run pytest` | The test suite (157 tests) |
+| `uv run pytest` | The test suite (184 tests; one needs the GPU and Lightning Grasp, and skips without them) |
+
+**Which goals work.** Bala's methods carry the object rigidly with the thumb tip, so a grasp reaches exactly only the poses its four thumb joints can produce. On such goals (what **Random reachable goal** makes) the planner gets within 2 mm and 2° about 95% of the time; a freely dragged goal usually isn't one, and the plan is the closest compromise the method finds ([MIGRATION.md M11](MIGRATION.md)).
 
 From Python:
 
 ```python
-from in_grasp import PRESETS, Planner, Request, plan_two_stage
-from in_grasp.data import load_goal_poses
+import numpy as np
+from in_grasp import Planner, plan_two_stage
+from in_grasp.grasps import LightningGrasp
 
-planner = Planner()                                # the relaxed-rigidity method
-req = Request.from_goal(load_goal_poses()[0], weights=PRESETS["rr"], T=10)
-first, res = plan_two_stage(planner, req)
+lg = LightningGrasp()                              # Lightning Grasp in a worker process, with a cache
+grasps = lg.generate(".../013_apple/google_16k/nontextured.stl")
+i = grasps.order("epsilon")[0]                     # the best grasp by the Ferrari-Canny metric
+goal = grasps.object_pose[i].copy()
+goal[:3, 3] += [0.0, 0.005, 0.0]                   # 5 mm along palm y
+planner = Planner()                                # relaxed rigidity on the Allegro V5
+first, res = plan_two_stage(planner, grasps.request(i, goal))
 res.joint_traj, res.obj_traj, res.feasible         # (11, 16) joints, (11, 4, 4) object poses in palm_link
 ```
+
+Bala's benchmark runs on his V4: `Planner(hand=ALLEGRO_V4_BALA)` with `Request.from_goal(load_goal_poses()[0])` (`from in_grasp.hand import ALLEGRO_V4_BALA`, `from in_grasp.data import load_goal_poses`).
 
 [in_grasp_py/README.md](in_grasp_py/README.md) is the full guide to the Python 3 code: the planner API, the demos, the benchmark, SNOPT, the gait loop and the C++ build. [MIGRATION.md](MIGRATION.md) has its architecture, findings and decision log.
 

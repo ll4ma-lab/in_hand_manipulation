@@ -392,6 +392,7 @@ A hand-services server must be running for anything on hardware: either the `han
 - **`ros::init` names containing "/"** throw under `rosrun`; use the launch files.
 - **Shared param namespace**: the friction and slip-stabilization configs both use `/allegro_grasp`, so don't load both.
 - **Hardware assumptions**: 16 joints, 4 fingers, thumb = finger 3, and demos use fingers `[0,1,3]`.
+- **Two Allegro models**: everything here was recorded on Bala's Allegro V4 (`in_grasp_manipulation/urdf/allegro.urdf`, thumb mount hand-edited: yaw −1.418 and y 0.022333 instead of the stock −1.571 and 0.019333, which are left commented out). The Python 3 pipeline's default hand is the lab's Allegro V5 (`in_grasp_py/src/in_grasp/assets/allegro_v5/`). The benchmark data, gait runs, workspace hulls (`grasp_gaits/data/robot_models/*.ply`), `object_placements.json` and the `urlg_robots_description` copies under `in_grasp_py/src/in_grasp/bala/data/` are V4-only; `in_grasp.hand.ALLEGRO_V4_BALA` selects that hand.
 - **`.gitignore`**: until 2026-11 it contained `*data`, which silently ignored new files in data directories. Now fixed. `*.p` and `*.eps` are still ignored; use `git add -f` to commit one on purpose.
 - **Repo clutter**: tracked `*~`, `#…#`, `.pyc`, merge-tool leftovers (`*.BACKUP/BASE/LOCAL/REMOTE.*`) and a dangling symlink in `grasp_gaits/scripts/`.
 

@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 import trimesh
 
+from in_grasp.hand import ALLEGRO_V4_BALA
 from in_grasp.gait_data import (
     GAIT_OBJECTS,
     _load,
@@ -38,7 +39,7 @@ def test_the_usable_runs(runs):
 def test_recorded_contacts_are_fingertips_on_the_mesh(runs):
     """Our allegro.urdf FK puts the fingertip frames on the recorded contacts, and those lie on the
     YCB mesh at the recorded object pose: same hand model and frames as Bala's runs."""
-    hand = HandModel()
+    hand = HandModel(ALLEGRO_V4_BALA)
     tip_errors = []
     for run in runs:
         tips = hand.tip_transforms(run.start.joints)[:, :3, 3]

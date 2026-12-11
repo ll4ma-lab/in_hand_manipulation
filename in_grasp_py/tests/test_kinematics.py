@@ -1,6 +1,7 @@
 import numpy as np
 import pytest
 
+from in_grasp.hand import ALLEGRO_V4_BALA
 from in_grasp.data import load_joint_trajectory, load_replay_goals
 from in_grasp.kinematics import (
     HandModel,
@@ -13,7 +14,7 @@ from in_grasp.kinematics import (
 
 @pytest.fixture(scope="module")
 def hand():
-    return HandModel()
+    return HandModel(ALLEGRO_V4_BALA)
 
 
 def test_pose6_round_trip():

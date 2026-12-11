@@ -1,4 +1,5 @@
-"""Benchmark object meshes (YCB google_16k) and where they sit in Bala's object frame.
+"""Object meshes (YCB google_16k): the grasp demo's catalogue, and the benchmark objects and where
+they sit in Bala's object frame.
 
 Bala's object frame has no geometry behind it: its position is the thumb tip plus a fixed offset
 measured from an ArUco marker, its orientation is the palm's. ``fit_objects`` fits the YCB mesh's
@@ -10,6 +11,7 @@ from __future__ import annotations
 
 import json
 import warnings
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
@@ -17,7 +19,7 @@ import numpy as np
 import trimesh
 
 from .kinematics import pose6_to_matrix
-from .paths import PACKAGE_ROOT, ycb_root
+from .paths import PACKAGE_ROOT, cache_root, ycb_root
 
 YCB_MESHES = {
     "Apple": "013_apple",
@@ -88,3 +90,70 @@ def mesh_placement(name: str, grasp: np.ndarray) -> np.ndarray:
     if mesh is not None:
         T[:3, 3] = -mesh.bounds.mean(axis=0)
     return T
+
+
+# ---------------- the grasp demo's catalogue ----------------
+
+HAND_SIZED = 0.12  # m: the largest bounding-box side of an object the catalogue offers (besides Bala's)
+
+
+@dataclass(frozen=True)
+class ObjectEntry:
+    """An object to grasp: ``display_mesh`` is drawn, ``grasp_mesh`` (a single mesh, same frame) is what
+    Lightning Grasp and the contact readout use. Meshes are in metres; the object frame is the file's."""
+
+    name: str
+    display_mesh: Path
+    grasp_mesh: Path
+    max_extent: float  # m, largest side of the axis-aligned bounding box
+    ycb_id: str | None = None
+
+    @classmethod
+    def from_path(cls, path: str | Path, name: str | None = None) -> ObjectEntry:
+        """A custom mesh file (anything trimesh loads), in metres."""
+        path = Path(path).expanduser().resolve()
+        if not path.is_file():
+            raise FileNotFoundError(path)
+        mesh = trimesh.load(path, force="mesh")
+        if len(mesh.faces) == 0:
+            raise ValueError(f"{path} has no faces")
+        extent = float(mesh.extents.max())
+        if extent > 1.0:
+            raise ValueError(f"{path} is {extent:.1f} across; meshes must be in metres")
+        return cls(name or path.stem, path, path, extent)
+
+
+def _ycb_entry(ycb_id: str, name: str, extents: dict) -> ObjectEntry | None:
+    folder = ycb_root() / ycb_id / "google_16k"
+    grasp = folder / "nontextured.stl"
+    if not grasp.is_file():
+        return None
+    display = folder / "textured.obj" if (folder / "textured.obj").is_file() else grasp
+    stat = grasp.stat()
+    key = f"{ycb_id}:{stat.st_size}:{int(stat.st_mtime)}"
+    if key not in extents:
+        extents[key] = float(trimesh.load(grasp, force="mesh").extents.max())
+    return ObjectEntry(name, display, grasp, extents[key], ycb_id)
+
+
+def catalog(max_extent: float = HAND_SIZED) -> list[ObjectEntry]:
+    """Bala's benchmark objects (``YCB_MESHES`` order, whatever their size), then every other YCB
+    object no larger than ``max_extent``, by YCB id. Empty without the YCB meshes (``ycb_root()``)."""
+    root = ycb_root()
+    if not root.is_dir():
+        return []
+    cache = cache_root() / "ycb_extents.json"
+    extents = json.loads(cache.read_text()) if cache.is_file() else {}
+    n_cached = len(extents)
+    out = [e for name, i in YCB_MESHES.items() if (e := _ycb_entry(i, name, extents)) is not None]
+    bala = set(YCB_MESHES.values())
+    for d in sorted(root.iterdir()):
+        if d.name in bala or not d.is_dir():
+            continue
+        e = _ycb_entry(d.name, d.name, extents)
+        if e is not None and e.max_extent <= max_extent:
+            out.append(e)
+    if len(extents) != n_cached:
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_text(json.dumps(extents, indent=0, sort_keys=True))
+    return out
