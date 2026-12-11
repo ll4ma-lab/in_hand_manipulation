@@ -152,7 +152,7 @@ def run_gait(host: str = "0.0.0.0", port: int = 8090, run: str | None = None, bl
     With ``block=False`` return the server, GUI handles and state instead of serving forever."""
     runs = {f"{obj}_{i}": (obj, i) for obj, i in available_gait_runs()}
     if not runs:
-        raise RuntimeError("No gait runs available: the YCB meshes of the gait objects are missing (IN_GRASP_YCB_ROOT)")
+        raise RuntimeError("No gait runs available: the YCB meshes of the gait objects are missing (uv run in-grasp-fetch-ycb)")
     server = viser.ViserServer(host=host, port=port, verbose=False)
     scene = HandScene(server, HandModel(ALLEGRO_V4_BALA))  # Bala's gait runs: V4
     scene.goal_frame.visible = False

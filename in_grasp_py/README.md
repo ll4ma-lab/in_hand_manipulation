@@ -18,7 +18,7 @@ sudo apt install build-essential gfortran libeigen3-dev libboost-all-dev libtbb-
   libfcl-dev liboctomap-dev libpcl-dev libopenmpi-dev   # last line: finger gaiting, Bala's 2017 servers
 uv sync                  # builds the C++ planner; the first run also builds IPOPT, pagmo2 and the SNOPT plugin (~2 min)
 uv run in-grasp-demo     # the grasp demo, http://localhost:8090 (grasps need ../lightning-grasp, see below)
-uv run pytest            # 184 tests
+uv run pytest            # 190 tests
 ```
 
 The first `uv sync` downloads three pinned dependencies Ubuntu doesn't package (or packages too old) and builds them into the CMake build directory (`_skbuild/`), see `cmake/deps.cmake`: IPOPT 3.14.19 (Ubuntu has 3.11; pagmo and the planner's time limit need 3.14), pagmo2 2.20.0 and `pagmo_plugins_nonfree` (the SNOPT plugin). Their shared libraries are installed next to the extension modules. Later `uv sync` runs reuse them, and rebuild the planner when its C++ sources change. The build ignores an active conda env and `/opt/ros`, so neither can mix other copies of these libraries in.
@@ -151,7 +151,7 @@ uv run in-grasp-demo --replay   # options: --method {relaxed-rigidity,relaxed-po
 
 This steps through Bala's stored benchmark trajectories, which came from his older offline Python planner. It shows the Allegro hand, the object following the thumb, a translucent ghost at the desired pose, and the object's path. It's pure Python and doesn't use the C++ planner. Object meshes are placed with fitted per-grasp poses (`object_placements.json`, from `python -m in_grasp.fit_objects`: contacting fingertips on the surface, no hand penetration). The "Object alignment" folder shows and adjusts the placement.
 
-Object meshes come from YCB `google_16k`. By default they are read from a `gepetto_solvers` checkout next to this repo (`../gepetto_solvers`) or in `../../gepetto_project/gepetto_solvers`, whichever exists first (`paths.YCB_CANDIDATES`); set `IN_GRASP_YCB_ROOT` to point elsewhere. If a mesh is missing, only the object's axes are shown.
+Object meshes come from YCB `google_16k`, downloaded into the repo's git-ignored `assets/ycb/` by `uv run in-grasp-fetch-ycb` (`ycb.py`); set `IN_GRASP_YCB_ROOT` to use another copy. If a mesh is missing, only the object's axes are shown.
 
 ## Finger-gaiting viewer
 
@@ -214,6 +214,7 @@ With `IN_GRASP_SNOPT_LIB` set when CMake configures, ctest also runs the smoke t
 | `src/in_grasp/bench.py`, `metrics.py` | the benchmark runner and its error metrics (port of `error_api.py`) |
 | `src/in_grasp/kinematics.py` | `HandModel` FK in `palm_link`, pose conventions, the planner's object-follows-thumb rule |
 | `src/in_grasp/data.py`, `objects.py`, `assets.py`, `paths.py` | benchmark CSVs and trajectories, YCB meshes and the grasp demo's catalogue, URDF loading with mesh resolution, file locations |
+| `src/in_grasp/ycb.py` | `in-grasp-fetch-ycb`: downloads the YCB meshes from ll4ma-lab/ycb-fixed-meshes (pinned revision, hashes checked) into `assets/ycb/` |
 | `src/in_grasp/gait_data.py`, `collision.py`, `binvox.py`, `relocation.py` | finger gaiting: Bala's recorded gait runs (targets de-aliased) and input files; his 2018 FCL collision layer and finger relocation (`_finger_gait`), object voxelisation |
 | `src/in_grasp/bala/`, `bala_gait.py` | Bala's Python 2 gait code on Python 3 (M9): his files as `2to3` + committed patches (`bala/PROVENANCE.md`), an in-process ROS stand-in (`bala/ros.py`), and a shell that runs his gait loop with his servers |
 | `src/in_grasp/gait2017.py`, `_gait2017_*` | his 2017 C++ gait servers (relocation; in-grasp sd, dpt, gait_traj) as his ROS services, and the reconstruction of their lost reachable-workspace hulls |
@@ -224,7 +225,7 @@ With `IN_GRASP_SNOPT_LIB` set when CMake configures, ctest also runs the smoke t
 | `cpp/` | planner shell, bindings, smoke test, vendored ll4ma pieces, SNOPT shim; `gait2017_*` (his 2017 gait servers' shells) and `third_party/bala2017/` (his 2017 C++ stack, ROS-free) |
 | `scripts/` | `make_allegro_v5.py` (the V5 hand asset), `build_snopt.sh` (SNOPT, outside the repo), `build_pyopt.sh` (pyOpt with SNOPT, for Bala's Python servers), `build_pykdl.sh` (PyKDL, for Bala's Python gait code) |
 | `results/` | benchmark results; his gait loop's outcomes and step provenance (M9 P3) |
-| `tests/` | pytest suite (184 tests; SNOPT, pyOpt, PyKDL, YCB-mesh, C++ gait-server and GPU (`-m gpu`, Lightning Grasp) ones skip without them) |
+| `tests/` | pytest suite (190 tests; SNOPT, pyOpt, PyKDL, YCB-mesh, C++ gait-server and GPU (`-m gpu`, Lightning Grasp) ones skip without them) |
 
 ## Known issues
 

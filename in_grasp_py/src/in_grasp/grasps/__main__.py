@@ -43,7 +43,7 @@ def main(argv: list[str] | None = None) -> int:
         elif name in cat or name in by_id:
             entries.append(cat.get(name) or by_id[name])
         else:
-            ap.error(f"unknown object {name!r} (is IN_GRASP_YCB_ROOT set?)")
+            ap.error(f"unknown object {name!r} (are the YCB meshes downloaded? uv run in-grasp-fetch-ycb)")
     entries += [ObjectEntry.from_path(m) for m in a.mesh]
     if not entries:
         ap.error("nothing to do: give --objects and/or --mesh")

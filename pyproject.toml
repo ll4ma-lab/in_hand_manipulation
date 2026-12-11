@@ -1,6 +1,7 @@
 # The in-grasp planner (in_grasp_py/) as a uv project:
 #   sudo apt install <the C++ libraries listed in in_grasp_py/README.md>
 #   uv sync              # builds pagmo2, the SNOPT plugin and the C++ planner on the first run
+#   uv run in-grasp-fetch-ycb  # downloads the YCB meshes into assets/ycb/ (git-ignored)
 #   uv run in-grasp-demo # http://localhost:8090
 #   uv run pytest
 # The Python package and its C++ build live in in_grasp_py/; the build also compiles Bala's method
@@ -31,6 +32,7 @@ dependencies = [
 in-grasp-demo = "in_grasp.viz.__main__:main"
 in-grasp-bench = "in_grasp.bench:main"
 in-grasp-grasps = "in_grasp.grasps.__main__:main"
+in-grasp-fetch-ycb = "in_grasp.ycb:main"
 
 [dependency-groups]
 dev = ["pytest"]

@@ -367,7 +367,7 @@ A hand-services server must be running for anything on hardware: either the `han
 - **No Git LFS on `main`** (since 2026-12). The data pickles under `in_grasp_manipulation/` used to be LFS files, but their objects were never uploaded to GitHub. They are now regular git files (~6 MB). Five objects were lost everywhere and are deleted: `relaxed_rigidity.p`, `relaxed_rigidity_ilqr.p`, `relaxed_rigidity_ilqr_in_grasp.p`, `relaxed_rigidity_ilqr_joint.p` (each in both data trees) and `in_grasp_manipulation/python/rss_data.hdf5`. `sys_id_dev` still needs `GIT_LFS_SKIP_SMUDGE=1` ([§4](#4-branches-and-history)).
 - **Pickles** (`*.p`): Python 2 protocol-0 pickles, often containing ROS message objects. Under Python 3, load them with `encoding="latin1"` and the msg classes importable.
 - **Friction data:** `in_hand_controllers/scripts/friction_exp.p` (an early dataset; the final one is not in the repo).
-- **Meshes:** banana in `in_hand_manipulation/meshes/` and `grasp_gaits/data/object_models/`. Most other object meshes referenced by code (YCB, `/home/bala/object_models/…`) are not in the repo; `in_grasp_py` reads YCB `google_16k` from `IN_GRASP_YCB_ROOT`.
+- **Meshes:** banana in `in_hand_manipulation/meshes/` and `grasp_gaits/data/object_models/`. Most other object meshes referenced by code (YCB, `/home/bala/object_models/…`) are not in the repo; `in_grasp_py` reads YCB `google_16k` from `assets/ycb/`, which `uv run in-grasp-fetch-ycb` downloads (git-ignored), or from `IN_GRASP_YCB_ROOT`.
 
 ---
 

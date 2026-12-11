@@ -33,7 +33,7 @@ from ..grasps import SORT_KEYS, GraspGenerationError, GraspSet, LightningGrasp
 from ..hand import ALLEGRO_V5, FINGERS
 from ..kinematics import THUMB, HandModel, pose_error, wxyz_position_to_matrix
 from ..objects import ObjectEntry, catalog
-from ..paths import ycb_root
+from ..paths import YCB_HINT, ycb_root
 from ..planner import Planner
 from ..sdf import SignedDistanceGrid
 from .common import AMBER, GREEN, GREY, RED, HandScene, Player, set_pose
@@ -455,7 +455,7 @@ def run_grasp_demo(
         else:
             select_object(first)
     else:
-        set_object_status(f"No YCB meshes found at {ycb_root()} (set IN_GRASP_YCB_ROOT); load a mesh file instead.", AMBER)
+        set_object_status(f"No YCB meshes in {ycb_root()}: {YCB_HINT}. Or load a mesh file.", AMBER)
 
     app = SimpleNamespace(
         server=server, state=state, scene=scene, worker=worker, player=player, control=control,

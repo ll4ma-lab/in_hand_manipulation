@@ -57,3 +57,7 @@ __pycache__/
 *.egg-info/
 .pytest_cache/
 .venv/
+
+# YCB meshes, downloaded by `uv run in-grasp-fetch-ycb` (ll4ma-lab/ycb-fixed-meshes, CC BY 4.0);
+# never committed
+/assets/ycb/

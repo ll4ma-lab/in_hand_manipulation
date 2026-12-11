@@ -15,7 +15,7 @@ from in_grasp.objects import (
 )
 from in_grasp.paths import ycb_root
 
-needs_ycb = pytest.mark.skipif(not ycb_root().is_dir(), reason="YCB meshes not available (set IN_GRASP_YCB_ROOT)")
+needs_ycb = pytest.mark.skipif(not ycb_root().is_dir(), reason="YCB meshes not downloaded (uv run in-grasp-fetch-ycb)")
 
 
 def test_every_benchmark_object_has_a_ycb_mapping():

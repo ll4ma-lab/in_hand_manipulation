@@ -83,7 +83,7 @@ def test_mesh_files_must_be_in_metres(tmp_path, sphere_mesh):
         ObjectEntry.from_path(big)
 
 
-@pytest.mark.skipif(not ycb_root().is_dir(), reason="YCB meshes not found (IN_GRASP_YCB_ROOT)")
+@pytest.mark.skipif(not ycb_root().is_dir(), reason="YCB meshes not downloaded (uv run in-grasp-fetch-ycb)")
 def test_catalog_lists_balas_objects_first_then_hand_sized_ones():
     cat = catalog()
     names = [e.name for e in cat]
@@ -100,7 +100,7 @@ def _gpu_ready() -> str | None:
     if shutil.which("nvidia-smi") is None or subprocess.run(["nvidia-smi"], capture_output=True).returncode:
         return "no CUDA GPU"
     if not ycb_root().is_dir():
-        return "YCB meshes not found (IN_GRASP_YCB_ROOT)"
+        return "YCB meshes not downloaded (uv run in-grasp-fetch-ycb)"
     return None
 
 

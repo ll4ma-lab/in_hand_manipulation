@@ -120,7 +120,7 @@ class HandScene:
         self._mesh_handles = []
         mesh = mesh() if mesh is not None else load_object_mesh(name)
         if mesh is None:
-            self.set_status(f"No YCB mesh for '{name}' (check IN_GRASP_YCB_ROOT); showing axes only", AMBER)
+            self.set_status(f"No YCB mesh for '{name}' (uv run in-grasp-fetch-ycb); showing axes only", AMBER)
         else:
             self._mesh_handles.append(self.server.scene.add_mesh_trimesh("/object/mesh/geom", mesh))
             self._mesh_handles.append(

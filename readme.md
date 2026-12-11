@@ -19,9 +19,12 @@ sudo apt install build-essential gfortran libeigen3-dev libboost-all-dev libtbb-
 git clone git@github.com:ll4ma-lab/in_hand_manipulation.git
 cd in_hand_manipulation
 uv sync
+uv run in-grasp-fetch-ycb   # the YCB object meshes, into assets/ycb/ (git-ignored)
 ```
 
 The first `uv sync` takes about 1.5 minutes. It builds the C++ planner, plus three pinned libraries Ubuntu doesn't provide (IPOPT 3.14, pagmo2 and the SNOPT plugin), into `in_grasp_py/_skbuild/`. Later runs reuse them, and rebuild only when C++ sources change.
+
+`in-grasp-fetch-ycb` downloads the YCB `google_16k` meshes the demos and tests use (78 objects, about 670 MB, under a minute on a fast connection) from the lab's Hugging Face dataset [ll4ma-lab/ycb-fixed-meshes](https://huggingface.co/datasets/ll4ma-lab/ycb-fixed-meshes) (CC BY 4.0), at a pinned revision, checking every file's hash. They go to `assets/ycb/`, which `.gitignore` excludes, so they can't be committed by accident. A rerun fetches only what's missing; `--no-textures` skips the textures (about 140 MB, objects drawn untextured) and `--verify` re-hashes what's there. To use a copy elsewhere, set `IN_GRASP_YCB_ROOT` to its folder of `<ycb id>/google_16k/`. Without the meshes, the grasp demo still takes a mesh file, the benchmark demo draws objects as axes, and the tests that need them skip.
 
 ### Lightning Grasp (for the grasp demo)
 
@@ -35,7 +38,6 @@ The demo starts Lightning Grasp's interpreter in a worker process. `LIGHTNING_GR
 
 ### Optional extras
 
-- **Object meshes.** The demos draw YCB `google_16k` meshes, which aren't in this repo, and the grasp demo's object list comes from them. They are found automatically in a `gepetto_solvers` checkout at `grasping_stack/gepetto_solvers` or `~/git_repos/gepetto_project/gepetto_solvers`; for any other copy, set `IN_GRASP_YCB_ROOT` to its `ycb_data/google_16k` folder. Without them, the grasp demo still takes a mesh file, the benchmark demo draws objects as axes, and the tests that need them skip.
 - **SNOPT.** SNOPT is the solver Bala used. It is licensed, so it is never committed. The planner uses IPOPT until SNOPT is built; then it switches to SNOPT automatically. To build it, put the SNOPT 7.5 source zip at `~/Downloads/snopt7.zip`, then run:
   ```bash
   bash in_grasp_py/scripts/build_snopt.sh   # installs to ~/.local/opt/snopt7
@@ -58,7 +60,7 @@ The demo starts Lightning Grasp's interpreter in a worker process. `LIGHTNING_GR
 | `uv run in-grasp-demo --replay` | Steps through Bala's stored benchmark trajectories |
 | `uv run in-grasp-demo --gait` | Plays Bala's recorded finger-gaiting runs, and plans new ones with his gait loop |
 | `uv run in-grasp-bench --solver snopt` | Reruns Bala's 100-goal benchmark for all five methods and compares with his results (~2.5 min with SNOPT, ~15 min with IPOPT) |
-| `uv run pytest` | The test suite (184 tests; one needs the GPU and Lightning Grasp, and skips without them) |
+| `uv run pytest` | The test suite (190 tests; one needs the GPU and Lightning Grasp, and skips without them) |
 
 **Which goals work.** Bala's methods carry the object rigidly with the thumb tip, so a grasp reaches exactly only the poses its four thumb joints can produce. On such goals (what **Random reachable goal** makes) the planner gets within 2 mm and 2° about 95% of the time; a freely dragged goal usually isn't one, and the plan is the closest compromise the method finds ([MIGRATION.md M11](MIGRATION.md)).
 
