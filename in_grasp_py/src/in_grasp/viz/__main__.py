@@ -1,6 +1,7 @@
 """viser apps for the in-grasp planner: the grasp demo (default: Lightning Grasp grasps planned on the
-Allegro V5), the benchmark demo (Bala's goals on his Allegro V4), the replay viewer or the
-finger-gaiting viewer.
+Allegro V5), the benchmark demo (Bala's goals on his Allegro V4), the replay viewer, the
+finger-gaiting viewer, the goal-pose search over an object's grasp library, or step 1 of a finger gait over that
+library (a relaxed-rigidity move to a reachable pose with different contacts, then the contact switch).
 
 Planner settings come from planner.yaml (the benchmark demo: planner_bala.yaml) and grasp generator
 settings from grasps.yaml, in in_grasp/configs/; --planner-config and --grasp-config merge a file of your
@@ -20,7 +21,14 @@ def main() -> None:
     parser.add_argument("--benchmark", action="store_true", help="Bala's benchmark goals (Allegro V4)")
     parser.add_argument("--replay", action="store_true", help="replay stored trajectories instead of planning")
     parser.add_argument("--gait", action="store_true", help="finger gaiting: Bala's recorded regrasps, or plan them")
-    parser.add_argument("--object", default=None, help="grasp demo: initial object (Apple, 025_mug, or a mesh file)")
+    parser.add_argument("--goal-search", action="store_true",
+                        help="goal-pose search: the grasps (3/4 fingertips, with or without the palm) whose object "
+                             "pose is near a goal pose")
+    parser.add_argument("--gait-step", action="store_true",
+                        help="finger gaiting step 1: a relaxed-rigidity move to a library pose with different contacts, "
+                             "then the contact switch")
+    parser.add_argument("--object", default=None,
+                        help="grasp demo, goal search, gait step: initial object (Apple, 025_mug, or a mesh file)")
     parser.add_argument("--run", default=None, help="gait: initial run, e.g. banana_0")
     parser.add_argument("--variant", choices=VARIANTS, default=None,
                         help="planner method variant (default: the planner config's)")
@@ -49,7 +57,16 @@ def main() -> None:
             sys.stdout.write("\n" + grasp_settings.to_yaml("# grasp generator settings"))
         return
 
-    if args.gait:
+    if args.gait_step:
+        from .gait_step import run_gait_step
+
+        run_gait_step(host=args.host, port=args.port, object_name=args.object, settings=settings,
+                      grasp_settings=grasp_settings)
+    elif args.goal_search:
+        from .goal_search import run_goal_search
+
+        run_goal_search(host=args.host, port=args.port, object_name=args.object, grasp_settings=grasp_settings)
+    elif args.gait:
         from .gait import run_gait
 
         run_gait(host=args.host, port=args.port, run=args.run)

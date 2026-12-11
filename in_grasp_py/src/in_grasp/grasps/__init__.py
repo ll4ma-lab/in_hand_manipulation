@@ -73,7 +73,12 @@ class GraspSet:
     contact_finger: np.ndarray  # (N, K) finger of each contact
     contact_pos: np.ndarray  # (N, K, 3) contact points on the object, palm_link
     contact_normal: np.ndarray  # (N, K, 3) inward object normals, palm_link
+    palm_contact: np.ndarray | None = None  # (N,) bool, the palm touches the object (only with palm_contacts)
     metrics: dict[str, np.ndarray] = field(default_factory=dict)  # (N,) each
+
+    def __post_init__(self) -> None:
+        if self.palm_contact is None:
+            self.palm_contact = np.zeros(len(self.q), dtype=bool)
 
     @classmethod
     def load(cls, path: str | Path, hand: HandSpec = ALLEGRO_V5) -> GraspSet:
@@ -82,8 +87,8 @@ class GraspSet:
         meta = json.loads(str(arrays.pop("meta")))
         core = {k: arrays.pop(k) for k in ("q", "object_pose", "fingers", "contact_finger", "contact_pos",
                                             "contact_normal")}
-        arrays.pop("palm_contact", None)
-        gs = cls(Path(path), meta, **core, metrics=arrays)
+        palm = arrays.pop("palm_contact", None)
+        gs = cls(Path(path), meta, **core, palm_contact=None if palm is None else palm.astype(bool), metrics=arrays)
         gs.metrics["contact_margin"] = gs._contact_margin(hand)
         return gs
 

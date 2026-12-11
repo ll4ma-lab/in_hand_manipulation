@@ -59,8 +59,10 @@ The demo starts Lightning Grasp's interpreter in a worker process. `LIGHTNING_GR
 | `uv run in-grasp-grasps --objects benchmark` | Precomputes Lightning Grasp grasps into the demo's cache (`hand-sized`, names, or `--mesh FILE`; `--config FILE`, `--n-contact 4`, `--keep 50`, … , `--force`, `--print-config`) |
 | `uv run in-grasp-demo --replay` | Steps through Bala's stored benchmark trajectories |
 | `uv run in-grasp-demo --gait` | Plays Bala's recorded finger-gaiting runs, and plans new ones with his gait loop |
+| `uv run in-grasp-demo --gait-step` | Finger gaiting, step 1, over the same grasp library: pick a start grasp and drag the final goal; **Find next step** builds the gait graph's edges from the start (library grasps whose pose the start reaches with relaxed rigidity, then a contact switch to their fingers: new finger placed, old finger lifted, clear of the object and in force closure), ranks them by distance to the goal, and plans the best with Bala's planner. Play shows the move and the switch; **Make this the start** continues from there. Options: `--object`, `--port`, `--planner-config FILE`, `--grasp-config FILE` |
+| `uv run in-grasp-demo --goal-search` | Goal-pose search over an object's grasp library: every Lightning Grasp grasp with 3 or 4 fingertips, with or without the palm (four grasp sets, cached like the grasp demo's). Drag the goal gizmo; it lists the grasps whose object pose is within k σ of the goal (σ position, σ rotation and k in the GUI) as candidate goal states, and shows each. Ideas for building finger gaiting on it: [FINGER_GAITING_IDEAS.md](FINGER_GAITING_IDEAS.md). Options: `--object`, `--port`, `--grasp-config FILE` |
 | `uv run in-grasp-bench --solver snopt` | Reruns Bala's 100-goal benchmark for all five methods and compares with his results (~2.5 min with SNOPT, ~15 min with IPOPT) |
-| `uv run pytest` | The test suite (237 tests; one needs the GPU and Lightning Grasp, and skips without them) |
+| `uv run pytest` | The test suite (259 tests; one needs the GPU and Lightning Grasp, and one the apple's cached grasp library; they skip without them) |
 
 ### Settings (YAML)
 
