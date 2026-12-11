@@ -45,6 +45,31 @@ PRESETS: dict[str, tuple[float, ...]] = {
     "ik": (0.1, 0.1, 1.0, 0.0, 0.4),       # rigid IK
 }
 
+# A plan is feasible when every inequality g(x) <= CONSTRAINT_TOL (planner.cpp kConstraintTol)
+CONSTRAINT_TOL = 1e-4
+# The variant whose relaxed-rigidity position term is a constraint; in the others wr weighs a cost
+DRIFT_LIMITED_VARIANTS = ("rr_const",)
+
+
+def drift_limit(wr: float, c_tol: float = CONSTRAINT_TOL) -> float:
+    """How far (m) rr_const lets each non-thumb contact fingertip drift from its starting position
+    relative to the thumb tip, for position weight ``wr``.
+
+    Bala's rr_const (in_grasp_rr_const.cpp:357-393) constrains, for each such finger at every step,
+    ``wr * |p_f - (T_thumb T_thumb0^-1 T_f0).p|^2 <= c_tol``, so the bound is ``sqrt(c_tol / wr)``:
+    44.7 mm for his ``PRESETS["rr"]`` (wr = 0.05), where his benchmark plans sit (median 43 mm).
+    The orientation term constrains one axis only (wo, the rolling axis), within ``sqrt(c_tol / wo)``.
+    """
+    return float(np.sqrt(c_tol / wr)) if wr > 0 else float("inf")
+
+
+def wr_for_drift(limit: float, c_tol: float = CONSTRAINT_TOL) -> float:
+    """The rr_const position weight that limits fingertip drift to ``limit`` (m); see :func:`drift_limit`."""
+    if limit <= 0:
+        raise ValueError("the drift limit must be positive")
+    return float(c_tol / limit**2)
+
+
 # Ipopt::ApplicationReturnStatus (IpReturnCodes_inc.h)
 IPOPT_STATUS = {
     0: "Solve_Succeeded",
@@ -229,7 +254,7 @@ class Result(SolverOutcome):
     initial_cost: float
     final_cost: float
     max_constraint_violation: float
-    feasible: bool  # every constraint within c_tol = 1e-4
+    feasible: bool  # every constraint within CONSTRAINT_TOL = 1e-4
     solver_status: int  # Ipopt::ApplicationReturnStatus or SNOPT INFO
     solver: str
     variant: str
@@ -286,6 +311,12 @@ class Planner:
         self._planner = self._ext.Planner(cfg)
         self.lower_limits = np.array(self._planner.lower_limits)
         self.upper_limits = np.array(self._planner.upper_limits)
+
+    @classmethod
+    def from_settings(cls, settings, hand: HandSpec | None = None) -> Planner:
+        """A planner for :class:`in_grasp.config.PlannerSettings` (its variant); see ``settings.request_kwargs()``
+        and ``settings.solver_options()`` for the rest."""
+        return cls(variant=settings.variant, hand=hand)
 
     @property
     def has_snopt(self) -> bool:

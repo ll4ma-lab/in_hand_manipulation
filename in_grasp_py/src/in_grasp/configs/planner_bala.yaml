@@ -1,0 +1,16 @@
+# Bala's planner settings (generate_in_grasp.py and in_grasp_server), merged over planner.yaml.
+# The benchmark demo (`uv run in-grasp-demo --benchmark`) uses these; `in-grasp-bench` is hard-wired to them.
+# His rr weights let a contact fingertip drift up to 44.7 mm from its place (see planner.yaml).
+
+variant: rr_const
+preset: rr
+finger_drift_limit_mm: null
+weights: {wo: null, wr: null, wd: null, wi: null, vel_limit: null}
+T: 10
+seed: two_stage
+warm_start: true
+solver:
+  name: auto
+  max_iterations: 500
+  time_limit_s: 2.0
+  shift_inequalities: null

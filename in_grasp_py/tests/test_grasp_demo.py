@@ -1,5 +1,6 @@
 """The grasp demo, headless, with a stub Lightning Grasp client (no GPU): object, grasp selection,
-generation, planning from the grasp, and the fingertip readout."""
+generation, planning from the grasp with the contacts held, the contact readout, and the settings
+(started from a planner YAML file; Save settings)."""
 
 from __future__ import annotations
 
@@ -9,9 +10,13 @@ import urllib.request
 import numpy as np
 import pytest
 
+from in_grasp.config import PlannerSettings
 from in_grasp.grasps import GraspGenerationError, GraspSet
 from in_grasp.kinematics import pose_error
+from in_grasp.planner import PRESETS, wr_for_drift
 from in_grasp.viz.common import GREEN, RED
+
+DRIFT_MM = 3.0  # the test's planner file
 
 pytest.importorskip("in_grasp._rr_const", reason="extension modules not built: uv sync")
 
@@ -65,7 +70,12 @@ def app(tmp_path_factory):
     mesh = tmp / "ball.stl"
     trimesh.creation.icosphere(radius=0.035, subdivisions=3).export(mesh)
     client = StubClient(tmp)
-    app = run_grasp_demo(host="127.0.0.1", port=8767, object_name=str(mesh), client=client, block=False)
+    # A partial planner file, as a user would write one. The synthetic grasps' contacts aren't on the ball,
+    # so the surface-gap check is turned off here (see test_contact_report_flags_lost_contacts).
+    cfg = tmp / "planner.yaml"
+    cfg.write_text(f"finger_drift_limit_mm: {DRIFT_MM}\ncontact_check:\n  surface_gap_mm: 1000\n")
+    app = run_grasp_demo(host="127.0.0.1", port=8767, object_name=str(mesh), client=client, block=False,
+                         settings=PlannerSettings.load(cfg))
     wait(app)
     yield app
     app.player.stop()
@@ -102,16 +112,92 @@ def test_moving_the_goal_plans_from_the_grasp(app):
     np.testing.assert_array_equal(out.request.object_pose, T0)
     assert out.result.feasible
     assert pose_error(out.result.final_object_pose, out.request.desired_object_pose)[0] < 0.004
-    assert "Fingertip to surface" in app.gui.result.content and "thumb (rigid)" in app.gui.result.content
+    assert "**Contacts**" in app.gui.result.content and "thumb (rigid)" in app.gui.result.content
+    assert out.drift and max(out.drift.values()) <= DRIFT_MM * 1e-3 + 1e-4
+
+
+def test_released_goals_plan_from_the_rigid_seed_and_hold_the_contacts(app):
+    sel = app.state["selection"]
+    T0 = sel.grasps.object_pose[sel.index]
+    app.control.position = T0[:3, 3] + np.array([0.0, 0.003, 0.0])
+    app.request_plan(animate=True)
+    wait(app)
+    out = app.state["outcome"]
+    assert out.seed == "rigid IK seed" and out.rigid is not None and out.rigid.holds_contacts
+    assert out.request.weights[1] == pytest.approx(wr_for_drift(DRIFT_MM * 1e-3))
+    assert max(out.drift.values()) <= DRIFT_MM * 1e-3 + 1e-4
+    assert "contacts held" in app.gui.status.content
+    assert "Nearest pose with every contact held" in app.gui.goal_info.content
 
 
 def test_a_random_reachable_goal_is_reached(app):
+    from in_grasp.rigid import follow_thumb
+
     T1 = app.reachable_goal()
+    assert T1 is not None
     wait(app)
     out = app.state["outcome"]
     np.testing.assert_allclose(out.request.desired_object_pose, T1, atol=1e-6)
     dp, dr = pose_error(out.result.final_object_pose, T1)
     assert out.result.feasible and dp < 0.002 and dr < np.radians(2)
+    assert max(out.drift.values()) <= DRIFT_MM * 1e-3 + 1e-4
+    # the goal is one every contact finger can follow: the rigid fit reaches it with the contacts held
+    assert out.rigid.position_error < 1e-3 and out.rigid.holds_contacts
+    assert follow_thumb  # (reachable_goal checks with it)
+
+
+def test_the_drift_slider_sets_wr_under_rr_const_only(app):
+    assert app.gui.drift.value == DRIFT_MM and app.gui.weights[1].disabled
+    assert app.gui.weights[1].value == pytest.approx(wr_for_drift(DRIFT_MM * 1e-3))
+    assert app.gui.preset.value == "rr"  # wr follows the slider; the preset still names the other weights
+    app.gui.drift.value = 10.0
+    assert app.gui.weights[1].value == pytest.approx(1.0)
+    try:
+        app.gui.variant.value = "rr_cost"  # wr is a cost weight there: the preset's again, editable
+        assert app.gui.drift.disabled and not app.gui.weights[1].disabled
+        assert app.gui.weights[1].value == PRESETS["rr"][1]
+        assert app.controls.drift_limit_mm() is None
+    finally:
+        app.gui.variant.value = "rr_const"
+        app.gui.drift.value = DRIFT_MM
+    assert app.gui.weights[1].value == pytest.approx(wr_for_drift(DRIFT_MM * 1e-3))
+
+
+def test_save_settings_writes_a_file_that_loads_back(app, monkeypatch, tmp_path):
+    monkeypatch.setenv("IN_GRASP_CACHE", str(tmp_path))
+    app.gui.T.value = 12
+    try:
+        path = app.controls.save_settings()  # what the Save settings button does
+        assert path.parent == tmp_path and str(path) in app.gui.saved.content
+        loaded = PlannerSettings.load(path)
+        assert loaded == app.controls.current_settings()
+        assert loaded.T == 12 and loaded.finger_drift_limit_mm == DRIFT_MM
+        assert loaded.weights.wr is None and loaded.contact_check.surface_gap_mm == 1000
+    finally:
+        app.gui.T.value = 10
+
+
+def test_contact_report_flags_lost_contacts():
+    from types import SimpleNamespace
+
+    from in_grasp.viz.grasp_demo import _contact_report
+
+    class Plane:  # the object's surface is the plane z = 0 (object frame), outside above it
+        def __call__(self, p):
+            return np.atleast_2d(p)[:, 2]
+
+    # index leaves, middle presses in; the thumb starts 2.5 mm off (Lightning Grasp allows 3) and stays
+    tip_z = {0: (0.012, 0.020), 1: (0.012, 0.006), 3: (0.0145, 0.0145)}
+    tip_pos = np.zeros((2, 4, 3))
+    for f, (z0, z1) in tip_z.items():
+        tip_pos[0, f, 2], tip_pos[1, f, 2] = z0, z1
+    out = SimpleNamespace(request=SimpleNamespace(fingers=[0, 1, 3]), q=np.zeros((2, 16)),
+                          T_obj=np.stack([np.eye(4)] * 2), tip_pos=tip_pos, drift={0: 0.008, 1: 0.001})
+    md, problems = _contact_report(out, Plane(), 0.012, drift_limit_mm=5.0, gap_mm=2.0)
+    assert problems == ["index: lost contact", "middle: penetrating"]
+    assert "| thumb (rigid) | — | +2.5 | +2.5 |" in md
+    md, problems = _contact_report(out, Plane(), 0.012, drift_limit_mm=5.0, gap_mm=100.0)
+    assert problems == ["index: drifted"]
 
 
 def test_choosing_another_grasp_resets_the_plan_and_goal(app):

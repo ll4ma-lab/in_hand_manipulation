@@ -1,0 +1,64 @@
+# In-grasp planner settings: the grasp demo's defaults (`uv run in-grasp-demo`).
+#
+# Edit this file, or keep your own with only the keys you change and pass it in:
+#   uv run in-grasp-demo --planner-config my_planner.yaml
+#   PlannerSettings.load("my_planner.yaml")          # in Python (in_grasp.config)
+# Bala's own settings are in planner_bala.yaml (the benchmark demo's).
+
+# Method variant: rr_const (relaxed rigidity as constraints; Bala's live method), rr_cost (as costs),
+# ik_rigid or point_contact (his benchmark baselines).
+variant: rr_const
+
+# Starting weights, Bala's presets (planner.PRESETS): rr, rpo, rp, pc, ik.
+preset: rr
+
+# How far each non-thumb contact fingertip may drift from its place on the object (its starting
+# position relative to the thumb tip, which carries the object), in mm. Sets the position weight
+# wr = 1e-4 / limit², since rr_const keeps wr * drift² <= 1e-4. null keeps the preset's wr: Bala's rr
+# preset allows 44.7 mm, and his benchmark plans drift about 43 mm. Applies to rr_const only (in the
+# other variants wr weighs a cost).
+finger_drift_limit_mm: 5.0
+
+# Per-weight overrides of the preset (null = the preset's value):
+#   wo         rigidity orientation (one axis, the rolling axis), within sqrt(1e-4 / wo) rad
+#   wr         rigidity position (only when finger_drift_limit_mm is null)
+#   wd         goal pose
+#   wi         smoothness
+#   vel_limit  joint change per step, rad
+weights:
+  wo: null
+  wr: null
+  wd: null
+  wi: null
+  vel_limit: null
+
+# Planned steps.
+T: 10
+
+# How a new goal's solve starts:
+#   rigid_ik   the joints that carry the object to the pose nearest the goal with every contact held
+#              (in_grasp.rigid.closest_rigid), as Bala's linear-interpolation seed; falls back to two_stage
+#   two_stage  Bala's benchmark solve (a T=1 solve for the final joints, then the full one)
+seed: rigid_ik
+
+# Seed a replan of the same grasp with the previous plan.
+warm_start: true
+
+solver:
+  name: auto                # auto (SNOPT when built and found, else IPOPT), snopt or ipopt
+  max_iterations: 500       # SNOPT major iterations / IPOPT max_iter
+  time_limit_s: 2.0         # 0 = none
+  shift_inequalities: null  # null = Bala's choice per solver (see planner.SolverOptions)
+
+# The result flags a contact fingertip as lost when its gap to the object's surface grows by more than
+# this over the plan, and as penetrating when it shrinks by more (Lightning Grasp's contacts start up to
+# max_contact_error_mm off the surface, so the change is what counts).
+contact_check:
+  surface_gap_mm: 2.0
+
+# "Random reachable goal": move the thumb joints by up to a random step in this range (rad), and keep
+# the goal only if every other contact finger can follow it to within max_finger_residual_mm.
+reachable_goal:
+  thumb_step_rad: [0.05, 0.25]
+  max_finger_residual_mm: 0.3
+  tries: 40

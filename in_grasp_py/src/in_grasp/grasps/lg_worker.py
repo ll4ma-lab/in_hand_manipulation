@@ -15,6 +15,9 @@ repo is not modified. Lightning Grasp reads the same URDF as the planner, so a g
 Kept grasps: the thumb tip in contact (Bala's methods move the object with the thumb), no palm contact
 (unless asked for), force closure at ``mu``, joints within limits; near-duplicates removed; the best
 ``keep`` by Ferrari-Canny epsilon.
+
+Parameters: in_grasp sends every one from its ``grasps.yaml`` (``in_grasp.config.GraspSettings.params()``);
+``DEFAULTS`` mirrors the shipped file for running this script by hand (a test keeps them equal).
 """
 
 from __future__ import annotations
@@ -52,8 +55,10 @@ PROTOCOL = 1
 TIP_LINKS = ("link_3_0_tip", "link_7_0_tip", "link_11_0_tip", "link_15_0_tip")  # index, middle, ring, thumb
 THUMB = 3
 PALM = "palm_link"
-DEFAULTS = dict(n_contact=3, batch_outer=128, batch_inner=128, palm_contacts=False, mu=0.5, keep=200,
-                max_contact_error_mm=3.0, seed=0)
+DEFAULTS = dict(n_contact=3, batch_outer=128, batch_inner=128, palm_contacts=False, mu=0.5, seed=0, keep=200,
+                max_contact_error_mm=3.0, joint_limit_tolerance_rad=1e-6, dedupe_joint_rad=0.05,
+                dedupe_position_mm=3.0, canonical_box_min=[0.072, -0.03, -0.065],
+                canonical_box_max=[0.122, 0.03, 0.015])
 
 
 def _same_finger_pairs():
@@ -72,7 +77,8 @@ def _same_finger_pairs():
     return pairs
 
 
-def make_hand_class(urdf: str, palm_contacts: bool):
+def make_hand_class(urdf: str, palm_contacts: bool, box_min=DEFAULTS["canonical_box_min"],
+                    box_max=DEFAULTS["canonical_box_max"]):
     class AllegroV5Lab(RobotInterface):
         """The lab's Allegro V5 right hand (in_grasp's ALLEGRO_V5), palm_link as the base frame.
 
@@ -80,15 +86,14 @@ def make_hand_class(urdf: str, palm_contacts: bool):
         front face is at x = 20 mm). The canonical box, where an object surface point is placed before the
         fingers search for contacts, is Lightning Grasp's V4 box moved with the fingertips: the V4 box
         spans x 80-130 mm, y +-30 mm, z +-40 mm, and the V5's mid-range fingertips sit 8 mm closer to the
-        palm and 25 mm lower than the V4's.
+        palm and 25 mm lower than the V4's (``hand.canonical_box`` in grasps.yaml).
         """
 
         def get_default_urdf_path(self):
             return urdf
 
         def get_canonical_space(self):
-            return (np.array([0.072, -0.03, -0.065], dtype=np.float32),
-                    np.array([0.122, 0.03, 0.015], dtype=np.float32))
+            return (np.array(box_min, dtype=np.float32), np.array(box_max, dtype=np.float32))
 
         def get_contact_field_config(self):
             config = {"type": "v1", "movable_link": {}, "static_link": {}}
@@ -135,12 +140,13 @@ class Worker:
         self.lg_commit = _git_commit(LG_ROOT)
         self._robots = {}
 
-    def robot(self, palm_contacts: bool):
-        if palm_contacts not in self._robots:
-            name = "allegro_v5_lab_palm" if palm_contacts else "allegro_v5_lab"
-            RobotFactory.register(name, make_hand_class(self.hand_urdf, palm_contacts))
-            self._robots[palm_contacts] = prepare_robot(name)
-        return self._robots[palm_contacts]
+    def robot(self, palm_contacts: bool, box_min, box_max):
+        key = (bool(palm_contacts), tuple(map(float, box_min)), tuple(map(float, box_max)))
+        if key not in self._robots:
+            name = f"allegro_v5_lab_{len(self._robots)}"
+            RobotFactory.register(name, make_hand_class(self.hand_urdf, *key))
+            self._robots[key] = prepare_robot(name)
+        return self._robots[key]
 
     def generate(self, mesh: str, out: str, **params) -> dict:
         unknown = set(params) - set(DEFAULTS)
@@ -150,7 +156,7 @@ class Worker:
         t0 = time.time()
         np.random.seed(int(p["seed"]))
         torch.manual_seed(int(p["seed"]))
-        ctx = self.robot(bool(p["palm_contacts"]))
+        ctx = self.robot(bool(p["palm_contacts"]), p["canonical_box_min"], p["canonical_box_max"])
         obj = prepare_object(str(mesh))
         result = run_grasp_synthesis(ctx, obj, batch_size_outer=int(p["batch_outer"]),
                                      batch_size_inner=int(p["batch_inner"]), n_contact=int(p["n_contact"]))
@@ -183,7 +189,8 @@ class Worker:
         ok = (finger >= 0).all(1)
         ok &= (finger == THUMB).any(1)
         ok &= metrics["force_closure"]
-        ok &= np.all((q >= lo - 1e-6) & (q <= hi + 1e-6), axis=1)
+        tol = float(p["joint_limit_tolerance_rad"])
+        ok &= np.all((q >= lo - tol) & (q <= hi + tol), axis=1)
         ok &= contacts["contact_error_mm"] <= float(p["max_contact_error_mm"])
         if not p["palm_contacts"]:
             ok &= ~contacts["palm_found"]
@@ -191,8 +198,9 @@ class Worker:
         idx = idx[np.argsort(-metrics["epsilon"][idx], kind="stable")]
         pose = np_(result["object_pose"]).astype(np.float64)
         chosen = []
-        for i in idx:  # greedy: drop grasps within 0.05 rad (joints) and 3 mm (object) of a better one
-            if any(np.abs(q[i] - q[j]).max() < 0.05 and np.linalg.norm(pose[i, :3, 3] - pose[j, :3, 3]) < 0.003
+        dq, dp = float(p["dedupe_joint_rad"]), float(p["dedupe_position_mm"]) * 1e-3
+        for i in idx:  # greedy: drop grasps within dq (every joint) and dp (object position) of a better one
+            if any(np.abs(q[i] - q[j]).max() < dq and np.linalg.norm(pose[i, :3, 3] - pose[j, :3, 3]) < dp
                    for j in chosen):
                 continue
             chosen.append(i)
@@ -251,6 +259,8 @@ def main() -> None:
     for k, v in DEFAULTS.items():
         if isinstance(v, bool):
             ap.add_argument(f"--{k.replace('_', '-')}", action="store_true")
+        elif isinstance(v, list):
+            ap.add_argument(f"--{k.replace('_', '-')}", type=float, nargs=len(v), default=v)
         else:
             ap.add_argument(f"--{k.replace('_', '-')}", type=type(v), default=v)
     a = ap.parse_args()

@@ -54,31 +54,48 @@ The demo starts Lightning Grasp's interpreter in a worker process. `LIGHTNING_GR
 
 | Command | What it does |
 |---|---|
-| `uv run in-grasp-demo` | The grasp demo at http://localhost:8090 (Allegro V5). Pick an object (hand-sized YCB objects, Bala's ten first, or a mesh file) and one of its Lightning Grasp grasps, then drag the goal gizmo or press **Random reachable goal**; the planner moves the object from the grasp and reports how far each fingertip drifts from the surface. Options: `--object`, `--variant`, `--port` |
-| `uv run in-grasp-demo --benchmark` | The benchmark demo: Bala's 100 benchmark goals on his Allegro V4, replanned live as you drag the goal. Options: `--goal`, `--variant` |
-| `uv run in-grasp-grasps --objects benchmark` | Precomputes Lightning Grasp grasps into the demo's cache (`hand-sized`, names, or `--mesh FILE`; `--n-contact 4`, `--force`) |
+| `uv run in-grasp-demo` | The grasp demo at http://localhost:8090 (Allegro V5). Pick an object (hand-sized YCB objects, Bala's ten first, or a mesh file) and one of its Lightning Grasp grasps, then drag the goal gizmo or press **Random reachable goal**; the planner moves the object from the grasp with the contacts held, and reports each fingertip's drift and gap to the surface. Options: `--object`, `--variant`, `--port`, `--planner-config FILE`, `--grasp-config FILE`, `--print-config` |
+| `uv run in-grasp-demo --benchmark` | The benchmark demo: Bala's 100 benchmark goals on his Allegro V4, replanned live as you drag the goal, with his settings (`planner_bala.yaml`). Options: `--goal`, `--variant`, `--planner-config FILE` |
+| `uv run in-grasp-grasps --objects benchmark` | Precomputes Lightning Grasp grasps into the demo's cache (`hand-sized`, names, or `--mesh FILE`; `--config FILE`, `--n-contact 4`, `--keep 50`, … , `--force`, `--print-config`) |
 | `uv run in-grasp-demo --replay` | Steps through Bala's stored benchmark trajectories |
 | `uv run in-grasp-demo --gait` | Plays Bala's recorded finger-gaiting runs, and plans new ones with his gait loop |
 | `uv run in-grasp-bench --solver snopt` | Reruns Bala's 100-goal benchmark for all five methods and compares with his results (~2.5 min with SNOPT, ~15 min with IPOPT) |
-| `uv run pytest` | The test suite (190 tests; one needs the GPU and Lightning Grasp, and skips without them) |
+| `uv run pytest` | The test suite (237 tests; one needs the GPU and Lightning Grasp, and skips without them) |
 
-**Which goals work.** Bala's methods carry the object rigidly with the thumb tip, so a grasp reaches exactly only the poses its four thumb joints can produce. On such goals (what **Random reachable goal** makes) the planner gets within 2 mm and 2° about 95% of the time; a freely dragged goal usually isn't one, and the plan is the closest compromise the method finds ([MIGRATION.md M11](MIGRATION.md)).
+### Settings (YAML)
+
+The planner's and the grasp generator's settings are YAML files in [in_grasp_py/src/in_grasp/configs/](in_grasp_py/src/in_grasp/configs/), each setting commented:
+
+- **`planner.yaml`** (the grasp demo): method variant, weight preset and overrides, the **finger drift limit**, T, how the solve is seeded, solver, and the contact check and random-goal settings.
+- **`planner_bala.yaml`**: Bala's own settings, used by the benchmark demo.
+- **`grasps.yaml`**: Lightning Grasp's contacts, batch sizes, friction, filtering (how many grasps to keep, contact error, deduplication) and where it places objects relative to the palm.
+
+Edit those, or keep your own file with only the keys you change and pass it in (`--planner-config`, `--grasp-config`, or `--config` for `in-grasp-grasps`); it is merged over the defaults, and a misspelt key or wrong type is an error naming it. `--print-config` prints the effective settings. The demo's **Save settings** button writes the Planner panel's current values to a file you can pass back. In Python: `PlannerSettings.load(path)` and `GraspSettings.load(path)` from `in_grasp.config`.
+
+**Which goals work.** Bala's methods carry the object rigidly with the thumb tip. Under `rr_const` every other contact fingertip must stay within the **finger drift limit** of its place on the object, and may roll against it by at most 18° about one axis. The default drift limit is 5 mm; Bala's weights allow 44.7 mm, and his benchmark plans drift about 43 mm, which is why fingers could leave the surface. With the contacts held, a grasp moves the object only where the thumb can carry it *and* the other contact fingers can follow within their joint limits: on the V5's grasps, typically 1–2 cm. Each plan starts from the joints that carry the object to the nearest such pose, and the Goal folder says how far that is from the goal. On goals the fingers can follow (what **Random reachable goal** makes; median 15 mm) the planner reaches 88% within 2 mm and 2° with a median drift of 0.6 mm (Bala's settings: 100% reached, but with the fingers drifting 19 mm). For goals out of reach it stops at the nearest held pose ([MIGRATION.md M11](MIGRATION.md)).
 
 From Python:
 
 ```python
 import numpy as np
-from in_grasp import Planner, plan_two_stage
+from in_grasp import Planner
+from in_grasp.config import GraspSettings, PlannerSettings
 from in_grasp.grasps import LightningGrasp
+from in_grasp.rigid import closest_rigid, finger_drift, rigid_path, roll_limit
 
-lg = LightningGrasp()                              # Lightning Grasp in a worker process, with a cache
-grasps = lg.generate(".../013_apple/google_16k/nontextured.stl")
-i = grasps.order("epsilon")[0]                     # the best grasp by the Ferrari-Canny metric
+lg = LightningGrasp(settings=GraspSettings.load())  # Lightning Grasp in a worker process, with a cache
+grasps = lg.generate("assets/ycb/013_apple/google_16k/nontextured.stl")
+i = grasps.order("contact_margin")[0]               # the grasp whose contact fingers have the most room
 goal = grasps.object_pose[i].copy()
-goal[:3, 3] += [0.0, 0.005, 0.0]                   # 5 mm along palm y
-planner = Planner()                                # relaxed rigidity on the Allegro V5
-first, res = plan_two_stage(planner, grasps.request(i, goal))
-res.joint_traj, res.obj_traj, res.feasible         # (11, 16) joints, (11, 4, 4) object poses in palm_link
+goal[:3, 3] += [0.0, 0.005, 0.0]                    # 5 mm along palm y
+s = PlannerSettings.load()                          # planner.yaml: 5 mm drift limit, rigid seed
+planner = Planner.from_settings(s)                  # relaxed rigidity on the Allegro V5
+req = grasps.request(i, goal, **s.request_kwargs())
+near = closest_rigid(planner, req.init_joints, req.object_pose, goal, req.fingers, roll_limit(req.weights[0]))
+req.initial_jtraj = rigid_path(planner, req.init_joints, near.q, req.fingers, req.T)  # contacts held all along
+res = planner.plan(req, s.solver_options(planner.has_snopt))
+res.joint_traj, res.obj_traj, res.feasible          # (11, 16) joints, (11, 4, 4) object poses in palm_link
+finger_drift(planner, res.joint_traj, req.fingers)  # each contact fingertip's drift from its place (m)
 ```
 
 Bala's benchmark runs on his V4: `Planner(hand=ALLEGRO_V4_BALA)` with `Request.from_goal(load_goal_poses()[0])` (`from in_grasp.hand import ALLEGRO_V4_BALA`, `from in_grasp.data import load_goal_poses`).

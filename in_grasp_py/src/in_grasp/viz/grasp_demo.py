@@ -4,21 +4,27 @@
 2. Its grasps come from the cache, or Lightning Grasp generates them (:mod:`in_grasp.grasps`).
 3. Pick a grasp: the hand and object show it, with its contacts.
 4. Drag the gizmo to a goal pose; the planner moves the object there from that grasp, the object
-   following the thumb, and the Result folder reports how far each contact fingertip drifts from the
-   object's surface along the way (relaxed rigidity lets the other fingers slide).
+   following the thumb, and the Result folder reports, for each contact fingertip, how far it drifted
+   from its place on the object and its gap to the surface, flagging lost or penetrating contacts.
 
-Bala's methods move the object rigidly with the thumb tip, so the poses a grasp can reach exactly are the
-ones its 4 thumb joints can produce: a 4-dimensional set inside the 6-D poses. A goal dragged freely is
-usually off that set, and the plan is the method's compromise (often a few mm and degrees away).
-"Random reachable goal" moves the thumb joints instead (up to ``REACHABLE_STEP`` rad each, within limits)
-and sets the goal to where the object would follow; on those goals the planner gets within 2 mm and 2°
-about 95% of the time (MIGRATION.md M11).
+Bala's methods move the object rigidly with the thumb tip and hold the other contact fingertips near
+their places with the relaxed-rigidity constraint (rr_const): within the **finger drift limit**, 5 mm by
+default (``planner.yaml``). His own rr weights allow 44.7 mm, which is why his plans could leave the
+surface. With the contacts held, a grasp reaches the poses its thumb can carry the object to *and* its
+other contact fingers can follow within their joint limits: often only millimetres to a centimetre or two
+on the V5. Each plan is seeded with the joints that carry the object to the nearest such pose
+(:func:`in_grasp.rigid.closest_rigid`), and the Goal folder says how far that pose is from the goal.
+"Random reachable goal" picks a goal the fingers can follow (``reachable_goal`` in ``planner.yaml``).
+
+Settings: ``planner.yaml`` and ``grasps.yaml`` (:mod:`in_grasp.config`), or files passed with
+``--planner-config`` and ``--grasp-config``.
 
 The hand, Lightning Grasp and the planner share one model, the lab's Allegro V5 (:data:`in_grasp.hand.ALLEGRO_V5`).
 """
 
 from __future__ import annotations
 
+import dataclasses
 import threading
 import time
 from dataclasses import dataclass
@@ -29,19 +35,21 @@ import numpy as np
 import trimesh
 import viser
 
+from ..config import GraspSettings, PlannerSettings
 from ..grasps import SORT_KEYS, GraspGenerationError, GraspSet, LightningGrasp
 from ..hand import ALLEGRO_V5, FINGERS
 from ..kinematics import THUMB, HandModel, pose_error, wxyz_position_to_matrix
 from ..objects import ObjectEntry, catalog
 from ..paths import YCB_HINT, ycb_root
-from ..planner import Planner
+from ..planner import DRIFT_LIMITED_VARIANTS, Planner, drift_limit
+from ..rigid import RigidPose, closest_rigid, follow_thumb, rigid_path, roll_limit
 from ..sdf import SignedDistanceGrid
 from .common import AMBER, GREEN, GREY, RED, HandScene, Player, set_pose
 from .planning import LatestWins, PlanJob, PlannerControls, PlanOutcome, format_result, frames, solve
 
 CONTACT_COLOR = (230, 40, 160)
 NORMAL_LENGTH = 0.015
-REACHABLE_STEP = 0.25  # rad: the largest thumb-joint change for "Random reachable goal"
+DRIFT_SLACK_MM = 0.1  # a drift this far past the limit still counts as held (the solver's own tolerance)
 
 
 @dataclass(eq=False)
@@ -53,34 +61,69 @@ class Selection:
     index: int
 
 
-def _drift_table(out: PlanOutcome, sel: Selection, sdf: SignedDistanceGrid, radius: float) -> str:
-    """Each contact fingertip's gap to the object surface (+ gap, - penetration) at the start and end."""
-    rows = []
+def _contact_report(out: PlanOutcome, sdf: SignedDistanceGrid | None, radius: float, drift_limit_mm: float | None,
+                    gap_mm: float) -> tuple[str, list[str]]:
+    """The Result folder's contact table: each contact fingertip's largest drift from its place on the object
+    (relative to the thumb; the thumb carries the object) and its gap to the surface (+ gap, − penetration)
+    at the start and end. A fingertip whose gap grows by more than ``gap_mm`` lost contact, one whose gap
+    shrinks by more presses in; the change counts, not the gap itself, since Lightning Grasp leaves contacts
+    up to ``max_contact_error_mm`` off the surface. Returns the markdown and the problems found
+    ("middle: lost contact", ...)."""
+    rows, problems = [], []
     for f in out.request.fingers:
-        d = []
-        for k in (0, len(out.q) - 1):
-            p = np.linalg.inv(out.T_obj[k]) @ np.append(out.tip_pos[k, f], 1.0)
-            d.append((float(sdf(p[:3])[0]) - radius) * 1e3)
-        rows.append(f"| {FINGERS[f]}{' (rigid)' if f == THUMB else ''} | {d[0]:+.1f} | {d[1]:+.1f} |")
-    return (
-        "\n\n**Fingertip to surface (mm, + gap, − penetration)**\n\n| finger | start | end |\n|---|---|---|\n"
+        name = FINGERS[f]
+        drift = out.drift.get(f)
+        gaps = []
+        if sdf is not None:
+            for k in (0, len(out.q) - 1):
+                p = np.linalg.inv(out.T_obj[k]) @ np.append(out.tip_pos[k, f], 1.0)
+                gaps.append((float(sdf(p[:3])[0]) - radius) * 1e3)
+        issue = ""
+        if drift is not None and drift_limit_mm is not None and drift * 1e3 > drift_limit_mm + DRIFT_SLACK_MM:
+            issue = "drifted"
+        if gaps and gaps[1] - gaps[0] > gap_mm:
+            issue = "lost contact"
+        elif gaps and gaps[1] - gaps[0] < -gap_mm:
+            issue = "penetrating"
+        if issue:
+            problems.append(f"{name}: {issue}")
+        cells = [
+            f"{name}{' (rigid)' if f == THUMB else ''}",
+            "—" if drift is None else f"{drift * 1e3:.1f}",
+            *([f"{g:+.1f}" for g in gaps] if gaps else ["?", "?"]),
+            f"<span style='color:{RED}'>{issue}</span>" if issue else f"<span style='color:{GREEN}'>held</span>",
+        ]
+        rows.append("| " + " | ".join(cells) + " |")
+    limit = "no limit (not rr_const)" if drift_limit_mm is None else f"limit {drift_limit_mm:.1f} mm"
+    md = (
+        f"\n\n**Contacts** (drift from its place, {limit}; surface gap + / penetration −, flagged when it "
+        f"changes by more than {gap_mm:.1f} mm)\n\n| finger | drift (mm) | gap start | gap end | |\n|---|---|---|---|---|\n"
         + "\n".join(rows)
     )
+    return md, problems
 
 
 def run_grasp_demo(
     host: str = "0.0.0.0",
     port: int = 8090,
-    variant: str = "rr_const",
+    variant: str | None = None,
     object_name: str | None = None,
     client: LightningGrasp | None = None,
     block: bool = True,
+    settings: PlannerSettings | None = None,
+    grasp_settings: GraspSettings | None = None,
 ) -> SimpleNamespace | None:
-    """Start the grasp demo. ``client`` defaults to a :class:`LightningGrasp`; the tests pass a stub.
-    With ``block=False`` return the server, GUI handles, workers and state instead of serving forever."""
+    """Start the grasp demo. ``settings`` defaults to ``planner.yaml`` (``variant`` overrides its variant);
+    ``client`` to a :class:`LightningGrasp` with ``grasp_settings`` (default ``grasps.yaml``); the tests pass
+    a stub. With ``block=False`` return the server, GUI handles, workers and state instead of serving forever."""
+    settings = settings if settings is not None else PlannerSettings.load()
+    if variant is not None:
+        settings = dataclasses.replace(settings, variant=variant)
+    variant = settings.variant
     hand = HandModel(ALLEGRO_V5)
     planners: dict[str, Planner] = {variant: Planner(variant=variant, hand=ALLEGRO_V5)}  # fails early if not built
-    client = client if client is not None else LightningGrasp()
+    client = client if client is not None else LightningGrasp(settings=grasp_settings)
+    synthesis = getattr(getattr(client, "settings", None), "synthesis", None) or GraspSettings.load().synthesis
     objects: dict[str, ObjectEntry] = {e.name: e for e in catalog()}
 
     server = viser.ViserServer(host=host, port=port, verbose=False)
@@ -108,11 +151,13 @@ def run_grasp_demo(
         gui_object = server.gui.add_dropdown("Object", list(objects) or ["(no YCB meshes)"])
         gui_path = server.gui.add_text("Mesh file", "", hint="A mesh in metres (anything trimesh loads)")
         gui_load = server.gui.add_button("Load mesh file")
+        n_options = sorted({"3", "4", str(synthesis.n_contact)})
         gui_ncontact = server.gui.add_dropdown(
-            "Fingers in contact", ["3", "4"], initial_value="3", hint="Lightning Grasp's n_contact; 3 includes the thumb"
+            "Fingers in contact", n_options, initial_value=str(synthesis.n_contact),
+            hint="Lightning Grasp's n_contact; 3 includes the thumb",
         )
         gui_palm = server.gui.add_checkbox(
-            "Allow palm contact", False, hint="Bala's methods move the object with the fingertips only"
+            "Allow palm contact", synthesis.palm_contacts, hint="Bala's methods move the object with the fingertips only"
         )
         gui_generate = server.gui.add_button("Generate grasps")
         gui_object_status = server.gui.add_markdown("")
@@ -124,11 +169,13 @@ def run_grasp_demo(
     with server.gui.add_folder("Goal"):
         gui_reset = server.gui.add_button("Reset goal to the grasp pose")
         gui_reachable = server.gui.add_button(
-            "Random reachable goal", hint="A goal the thumb can carry the object to exactly (moves its joints)"
+            "Random reachable goal",
+            hint="A goal the thumb can carry the object to with every other contact finger following it exactly",
         )
         gui_goal_info = server.gui.add_markdown("Drag the gizmo to set the goal pose; the plan runs on release.")
     controls = PlannerControls(
-        server, scene, get_planner, variant, finger_hint="Set from the grasp's contacts; the thumb always plans"
+        server, scene, get_planner, settings, finger_hint="Set from the grasp's contacts; the thumb always plans",
+        rigidity=True,
     )
     with server.gui.add_folder("Result"):
         gui_result = server.gui.add_markdown("")
@@ -185,7 +232,17 @@ def run_grasp_demo(
     def run_job(job: PlanJob) -> None:
         controls.plan.disabled = True
         try:
-            out = solve(get_planner(job.variant), job, state["outcome"])
+            planner = get_planner(job.variant)
+            req = job.request
+            if job.animate:  # not while the gizmo is dragged in Live mode: the fit takes ~0.2-0.5 s
+                roll_max = roll_limit(float(req.weights[0])) if job.variant in DRIFT_LIMITED_VARIANTS else None
+                rigid = closest_rigid(planner, req.init_joints, req.object_pose, req.desired_object_pose,
+                                      req.fingers, roll_max)
+                seed = None
+                if controls.seed_mode() == "rigid_ik":
+                    seed = rigid_path(planner, req.init_joints, rigid.q, req.fingers, req.T)
+                job = dataclasses.replace(job, rigid=rigid, rigid_seed=seed)
+            out = solve(planner, job, state["outcome"])
         except Exception as e:
             if job.key is state["selection"]:
                 scene.set_status(f"Planning failed: {e}", RED)
@@ -199,15 +256,19 @@ def run_grasp_demo(
             state["outcome"] = out
         scene.set_fingers(job.request.fingers)
         scene.set_path(res.obj_traj[:, :3, 3])
-        sdf = sdf_for(job.key.entry)
-        drift = _drift_table(out, job.key, sdf, ALLEGRO_V5.tip_radius) if sdf is not None else ""
-        gui_result.content = format_result(out) + drift
+        limit = drift_limit_for(job)
+        report, problems = _contact_report(out, sdf_for(job.key.entry), ALLEGRO_V5.tip_radius, limit,
+                                           controls.settings.contact_check.surface_gap_mm)
+        gui_result.content = format_result(out) + report
+        show_goal_info(out.rigid)
         if not res.feasible:
             scene.set_status(f"Plan violates constraints (max {res.max_constraint_violation:.1e})", AMBER)
+        elif problems:
+            scene.set_status(f"Planned ({out.seed}), but {'; '.join(problems)}", AMBER)
         elif not res.converged:
-            scene.set_status(f"Feasible plan; solver ended with {res.status_text}", AMBER)
+            scene.set_status(f"Feasible plan, contacts held; solver ended with {res.status_text}", AMBER)
         else:
-            scene.set_status(f"Planned in {out.wall_time:.2f} s ({out.seed})", GREEN)
+            scene.set_status(f"Planned in {out.wall_time:.2f} s ({out.seed}); contacts held", GREEN)
         player.set_length(len(out.q))
         if job.animate and gui_autoplay.value:
             player.play(start=0)
@@ -217,16 +278,28 @@ def run_grasp_demo(
     worker = LatestWins(run_job)
 
     # ---------------- selection ----------------
-    def lg_params() -> dict:
+    def lg_params() -> dict:  # the GUI's overrides of the grasp settings
         return dict(n_contact=int(gui_ncontact.value), palm_contacts=bool(gui_palm.value))
 
-    def show_goal_info() -> None:
+    def drift_limit_for(job: PlanJob) -> float | None:
+        """The drift limit ``job`` was planned with (mm), None if its variant doesn't limit drift."""
+        if job.variant not in DRIFT_LIMITED_VARIANTS:
+            return None
+        return drift_limit(float(job.request.weights[1])) * 1e3
+
+    def show_goal_info(rigid: RigidPose | None = None) -> None:
         sel = state["selection"]
         if sel is None:
             return
         T0 = sel.grasps.object_pose[sel.index]
         dp, dr = pose_error(T0, wxyz_position_to_matrix(control.wxyz, control.position))
-        gui_goal_info.content = f"Goal: {dp * 1e3:.1f} mm, {np.degrees(dr):.1f}° from the grasp pose"
+        text = f"Goal: {dp * 1e3:.1f} mm, {np.degrees(dr):.1f}° from the grasp pose"
+        if rigid is not None:
+            text += (f"  \nNearest pose with every contact held: {rigid.position_error * 1e3:.1f} mm, "
+                     f"{np.degrees(rigid.rotation_error):.1f}° from the goal")
+            if not rigid.holds_contacts:
+                text += f" (a finger can't follow: {rigid.finger_residual * 1e3:.1f} mm off)"
+        gui_goal_info.content = text
 
     def select_grasp(rank: int) -> None:
         gs: GraspSet | None = state["grasps"]
@@ -417,20 +490,33 @@ def run_grasp_demo(
     rng = np.random.default_rng()
 
     def reachable_goal() -> np.ndarray | None:
-        """Move the gizmo to a random pose the thumb reaches from the grasp, and plan."""
+        """Move the gizmo to a random pose the grasp reaches with its contacts held (the thumb moves by a
+        random step and every other contact finger can follow it), and plan. None if no try worked."""
         sel = state["selection"]
         if sel is None:
             return None
-        q0 = sel.grasps.q[sel.index]
-        q1 = q0.copy()
+        cfg = controls.settings.reachable_goal
+        planner = get_planner(controls.variant.value)
+        q0, T0 = sel.grasps.q[sel.index], sel.grasps.object_pose[sel.index]
+        fingers = controls.selected_fingers()
         thumb = slice(4 * THUMB, 4 * THUMB + 4)
-        q1[thumb] = np.clip(q0[thumb] + rng.uniform(-REACHABLE_STEP, REACHABLE_STEP, 4),
-                            hand.lower[thumb], hand.upper[thumb])
-        T1 = hand.tip_transform(q1, THUMB) @ np.linalg.inv(hand.tip_transform(q0, THUMB)) @ sel.grasps.object_pose[sel.index]
-        set_pose(control, T1)
-        show_goal_info()
-        request_plan(animate=True)
-        return T1
+        thumb0_inv = np.linalg.inv(planner.fingertip_pose(q0, THUMB))
+        for _ in range(cfg.tries):
+            step = rng.uniform(*cfg.thumb_step_rad)
+            q1 = q0.copy()
+            q1[thumb] = np.clip(q0[thumb] + rng.uniform(-step, step, 4), hand.lower[thumb], hand.upper[thumb])
+            _, residual = follow_thumb(planner, q0, q1, fingers)
+            if residual * 1e3 <= cfg.max_finger_residual_mm:
+                T1 = planner.fingertip_pose(q1, THUMB) @ thumb0_inv @ T0
+                set_pose(control, T1)
+                show_goal_info()
+                request_plan(animate=True)
+                return T1
+        gui_goal_info.content = (
+            f"No goal found in {cfg.tries} tries that every contact finger can follow: this grasp's fingers are "
+            "near their joint limits. Try another grasp (Sort by: joint margin of the contact fingers)."
+        )
+        return None
 
     @gui_reachable.on_click
     def _(_) -> None:
@@ -460,6 +546,7 @@ def run_grasp_demo(
     app = SimpleNamespace(
         server=server, state=state, scene=scene, worker=worker, player=player, control=control,
         planners=planners, client=client, objects=objects, request_plan=request_plan, select_grasp=select_grasp,
+        controls=controls, settings=settings,
         load_mesh_file=load_mesh_file, reachable_goal=reachable_goal, generation=generation,
         generate=lambda force=True: generate(state["entry"], force) if state["entry"] is not None else None,
         gui=SimpleNamespace(
@@ -470,6 +557,7 @@ def run_grasp_demo(
             variant=controls.variant, preset=controls.preset, weights=controls.weights, fingers=controls.fingers,
             T=controls.T, warm=controls.warm, live=controls.live, plan=controls.plan, solver=controls.solver,
             time_limit=controls.time_limit, result=gui_result, autoplay=gui_autoplay, status=scene.gui_status,
+            drift=controls.drift, seed=controls.seed, save=controls.save, saved=controls.saved,
         ),
     )
     if not block:

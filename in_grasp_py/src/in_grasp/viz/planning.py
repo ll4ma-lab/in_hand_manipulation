@@ -12,15 +12,28 @@ import dataclasses
 import threading
 import time
 import traceback
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Callable
 
 import numpy as np
 import viser
 
+from ..config import SEEDS, WEIGHT_NAMES, PlannerSettings, WeightOverrides
 from ..kinematics import THUMB, pose_error
-from ..paths import snopt_library
-from ..planner import PRESETS, Planner, Request, Result, SolverOptions, available_variants, plan_two_stage
+from ..paths import cache_root, snopt_library
+from ..planner import (
+    DRIFT_LIMITED_VARIANTS,
+    PRESETS,
+    Planner,
+    Request,
+    Result,
+    SolverOptions,
+    available_variants,
+    drift_limit,
+    plan_two_stage,
+    wr_for_drift,
+)
+from ..rigid import finger_drift
 
 WEIGHT_LABELS = (
     "wo: rigidity orientation",
@@ -31,6 +44,7 @@ WEIGHT_LABELS = (
 )
 WEIGHT_STEPS = (0.001, 0.001, 0.1, 0.001, 0.05)
 SUBSTEPS = 8  # animation frames per planned step (linear joint interpolation)
+DRIFT_SLIDER_MM = (0.5, 45.0, 0.5)  # min, max, step; Bala's rr preset is 44.7 mm
 # The benchmark baselines ran with their own weights (generate_in_grasp.py); selecting one picks them.
 VARIANT_PRESETS = {"ik_rigid": "ik", "point_contact": "pc"}
 FINGER_LABELS = ("Index", "Middle", "Ring")  # the thumb is the rigid finger and always planned
@@ -87,6 +101,10 @@ class PlanJob:
     variant: str
     warm_start: bool
     animate: bool
+    # seeds the solve: a (T+1, 16) trajectory (Bala's initial_jtraj) or (16,) final joints (his final_joints),
+    # e.g. in_grasp.rigid.rigid_path to the pose nearest the goal that holds the contacts
+    rigid_seed: np.ndarray | None = None
+    rigid: Any = None  # the RigidPose behind rigid_seed, for display
 
 
 @dataclass
@@ -94,12 +112,14 @@ class PlanOutcome:
     key: Any
     request: Request
     result: Result
-    seed: str  # how the solve was started: "two-stage" or "warm start"
+    seed: str  # how the solve was started: "warm start", "rigid IK seed" or "two-stage"
     solve_time: float  # seconds in the solver(s)
     wall_time: float  # seconds for the whole job
     q: np.ndarray  # (N, 16) animation frames
     T_obj: np.ndarray  # (N, 4, 4)
     tip_pos: np.ndarray  # (N, 4, 3)
+    drift: dict[int, float] = field(default_factory=dict)  # finger -> largest drift from its place (m)
+    rigid: Any = None  # PlanJob.rigid
 
 
 def densify(q: np.ndarray, substeps: int) -> np.ndarray:
@@ -117,22 +137,34 @@ def frames(planner: Planner, q: np.ndarray, T_obj0: np.ndarray) -> tuple[np.ndar
 
 
 def solve(planner: Planner, job: PlanJob, prev: PlanOutcome | None) -> PlanOutcome:
-    """Warm-start from ``prev`` (same key and T) when asked, else (or if that is infeasible) the
-    benchmark's two-stage solve; returns the plan with its animation frames."""
+    """The first feasible of: Bala's seeded solve from ``job.rigid_seed`` (when given: a trajectory, his
+    initial_jtraj, or final joints, his final_joints); a warm start from ``prev`` (same key and T, when
+    asked); the benchmark's two-stage solve. Returns the plan with its animation frames and each contact
+    finger's drift."""
     t0 = time.perf_counter()
-    res = None
+    res, spent = None, 0.0
+    if job.rigid_seed is not None:
+        seed_q = np.asarray(job.rigid_seed, dtype=float)
+        seeded = (dict(initial_jtraj=seed_q, final_joints=None) if seed_q.ndim == 2
+                  else dict(final_joints=seed_q, initial_jtraj=None))
+        res = planner.plan(dataclasses.replace(job.request, **seeded), job.options)
+        seed, spent = "rigid IK seed", spent + res.solve_time
+        if not res.feasible:  # try the next
+            res = None
     seedable = prev is not None and prev.key is job.key and len(prev.result.joint_traj) == job.request.T + 1
-    if job.warm_start and seedable:
+    if res is None and job.warm_start and seedable:
         res = planner.plan(dataclasses.replace(job.request, initial_jtraj=prev.result.joint_traj), job.options)
-        seed, solve_time = "warm start", res.solve_time
-        if not res.feasible:  # a poor seed; fall back to the benchmark's solve
+        seed, spent = "warm start", spent + res.solve_time
+        if not res.feasible:
             res = None
     if res is None:
         first, res = plan_two_stage(planner, job.request, job.options)
-        seed, solve_time = "two-stage", first.solve_time + res.solve_time
+        seed, spent = "two-stage", spent + first.solve_time + res.solve_time
     q = densify(res.joint_traj, SUBSTEPS)
     T_obj, tip_pos = frames(planner, q, job.request.object_pose)
-    return PlanOutcome(job.key, job.request, res, seed, solve_time, time.perf_counter() - t0, q, T_obj, tip_pos)
+    drift = finger_drift(planner, res.joint_traj, job.request.fingers)
+    return PlanOutcome(job.key, job.request, res, seed, spent, time.perf_counter() - t0, q, T_obj, tip_pos,
+                       drift, job.rigid)
 
 
 def format_result(out: PlanOutcome) -> str:
@@ -151,25 +183,51 @@ def format_result(out: PlanOutcome) -> str:
 
 
 class PlannerControls:
-    """The "Planner" GUI folder: variant, weight preset, fingers, T, warm start, live, Plan, the status
-    line, and the Weights and Solver sub-folders. Must be built inside no other folder."""
+    """The "Planner" GUI folder, started from :class:`~in_grasp.config.PlannerSettings`: variant, weight
+    preset, fingers, T, warm start, live, Plan, the status line, and the Weights and Solver sub-folders.
+    With ``rigidity=True`` (the grasp demo) also the finger drift limit, the seed choice and Save settings.
+    Must be built inside no other folder."""
 
     def __init__(
         self,
         server: viser.ViserServer,
         scene,
         get_planner: Callable[[str], Planner],
-        variant: str,
+        settings: PlannerSettings,
         finger_hint: str | None = None,
+        rigidity: bool = False,
     ):
         self._get_planner = get_planner
+        self.settings = settings
+        self.rigidity = rigidity
+        weights = settings.weights_list()
+        same = [k for k in range(5) if not (k == 1 and settings.limits_drift)]  # wr follows the drift limit
+        preset = settings.preset if all(PRESETS[settings.preset][k] == weights[k] for k in same) else "custom"
+        self._last_preset = settings.preset
+        lo, hi, step = DRIFT_SLIDER_MM
         with server.gui.add_folder("Planner"):
-            self.variant = server.gui.add_dropdown("Variant", available_variants(), initial_value=variant)
-            self.preset = server.gui.add_dropdown("Preset", [*PRESETS, "custom"], initial_value="rr")
+            self.variant = server.gui.add_dropdown("Variant", available_variants(), initial_value=settings.variant)
+            self.preset = server.gui.add_dropdown("Preset", [*PRESETS, "custom"], initial_value=preset)
+            self.drift = None
+            if rigidity:
+                limit = settings.finger_drift_limit_mm or drift_limit(weights[1]) * 1e3
+                self.drift = server.gui.add_slider(
+                    "Finger drift limit (mm)", min=lo, max=hi, step=step, initial_value=float(np.clip(limit, lo, hi)),
+                    hint="How far each contact fingertip may move from its place on the object (rr_const only; "
+                         "sets wr = 1e-4 / limit²). Bala's rr preset: 44.7 mm",
+                )
             self.fingers = [server.gui.add_checkbox(label, True, hint=finger_hint) for label in FINGER_LABELS]
-            self.T = server.gui.add_slider("T (steps)", min=1, max=30, step=1, initial_value=10)
+            self.T = server.gui.add_slider("T (steps)", min=1, max=30, step=1, initial_value=settings.T)
+            self.seed = None
+            if rigidity:
+                self.seed = server.gui.add_dropdown(
+                    "Seed", list(SEEDS), initial_value=settings.seed,
+                    hint="rigid_ik: start from the joints that carry the object nearest the goal with every "
+                         "contact held; two_stage: Bala's benchmark solve",
+                )
             self.warm = server.gui.add_checkbox(
-                "Warm start", True, hint="Seed with the previous plan (same goal and T); otherwise the two-stage solve"
+                "Warm start", settings.warm_start,
+                hint="Seed with the previous plan (same grasp or goal, same T)",
             )
             self.live = server.gui.add_checkbox("Live", False, hint="Replan while the gizmo is dragged")
             self.plan = server.gui.add_button("Plan")
@@ -177,18 +235,48 @@ class PlannerControls:
             with server.gui.add_folder("Weights", expand_by_default=False):
                 self.weights = [
                     server.gui.add_number(label, initial_value=w, min=0.0, step=step)
-                    for label, w, step in zip(WEIGHT_LABELS, PRESETS["rr"], WEIGHT_STEPS)
+                    for label, w, step in zip(WEIGHT_LABELS, weights, WEIGHT_STEPS)
                 ]
             with server.gui.add_folder("Solver", expand_by_default=False):
-                has_snopt = get_planner(variant).has_snopt
+                has_snopt = get_planner(settings.variant).has_snopt
                 # SNOPT (his solver) first when the build supports it and its library is found
+                options = ["snopt", "ipopt"] if has_snopt and snopt_library() else ["ipopt"]
+                name = settings.solver_name(has_snopt)
                 self.solver = server.gui.add_dropdown(
-                    "Solver", ["snopt", "ipopt"] if has_snopt and snopt_library() else ["ipopt"]
+                    "Solver", options, initial_value=name if name in options else options[0]
                 )
                 self.snopt_lib = server.gui.add_text(
                     "SNOPT library", snopt_library() or "", visible=has_snopt, hint="libsnopt7_c_ppnf.so"
                 )
-                self.time_limit = server.gui.add_number("Time limit (s)", initial_value=2.0, min=0.0, step=0.5)
+                self.time_limit = server.gui.add_number(
+                    "Time limit (s)", initial_value=settings.solver.time_limit_s, min=0.0, step=0.5
+                )
+            self.save = self.saved = None
+            if rigidity:
+                self.save = server.gui.add_button(
+                    "Save settings", hint="Write these planner settings to a YAML file (--planner-config)"
+                )
+                self.saved = server.gui.add_markdown("")
+
+        syncing = {"weights": False}
+
+        def set_weights(values) -> None:
+            syncing["weights"] = True
+            try:
+                for w, v in zip(self.weights, values):
+                    w.value = float(v)
+            finally:
+                syncing["weights"] = False
+
+        def sync_wr() -> None:
+            """wr follows the drift slider under rr_const; it's an editable cost weight otherwise."""
+            limited = self.drift_limited
+            self.weights[1].disabled = limited
+            if self.drift is not None:
+                self.drift.disabled = self.variant.value not in DRIFT_LIMITED_VARIANTS
+            if limited:
+                set_weights([w.value for w in self.weights[:1]] + [wr_for_drift(self.drift.value * 1e-3)]
+                            + [w.value for w in self.weights[2:]])
 
         @self.variant.on_update
         def _(_) -> None:
@@ -197,18 +285,22 @@ class PlannerControls:
             self.snopt_lib.visible = snopt
             if self.variant.value in VARIANT_PRESETS:
                 self.preset.value = VARIANT_PRESETS[self.variant.value]
-
-        syncing = {"weights": False}
+            elif self.preset.value in PRESETS:  # restore the preset's wr when leaving rr_const
+                set_weights(PRESETS[self.preset.value])
+            sync_wr()
 
         @self.preset.on_update
         def _(_) -> None:
             if self.preset.value in PRESETS:
-                syncing["weights"] = True
-                try:
-                    for w, v in zip(self.weights, PRESETS[self.preset.value]):
-                        w.value = v
-                finally:
-                    syncing["weights"] = False
+                self._last_preset = self.preset.value
+                set_weights(PRESETS[self.preset.value])
+                sync_wr()
+
+        if self.drift is not None:
+
+            @self.drift.on_update
+            def _(_) -> None:
+                sync_wr()
 
         for w in self.weights:
 
@@ -216,6 +308,31 @@ class PlannerControls:
             def _(_) -> None:
                 if not syncing["weights"]:
                     self.preset.value = "custom"
+
+        if self.save is not None:
+
+            @self.save.on_click
+            def _(_) -> None:
+                try:
+                    self.save_settings()
+                except Exception as e:  # keep the UI alive
+                    self.saved.content = f"Couldn't save: {e}"
+
+        sync_wr()
+
+    @property
+    def drift_limited(self) -> bool:
+        """Whether the drift slider sets wr (rr_const with the slider shown)."""
+        return self.drift is not None and self.variant.value in DRIFT_LIMITED_VARIANTS
+
+    def drift_limit_mm(self) -> float | None:
+        """The drift limit the next plan obeys (mm), or None when the variant doesn't limit drift."""
+        if self.variant.value not in DRIFT_LIMITED_VARIANTS:
+            return None
+        return drift_limit(float(self.weights[1].value)) * 1e3
+
+    def seed_mode(self) -> str:
+        return self.seed.value if self.seed is not None else self.settings.seed
 
     def selected_fingers(self) -> list[int]:
         return [f for f, cb in enumerate(self.fingers) if cb.value] + [THUMB]
@@ -239,7 +356,45 @@ class PlannerControls:
             solver=self.solver.value,
             snopt_library=self.snopt_lib.value or None,
             time_limit=float(self.time_limit.value),
+            max_iterations=self.settings.solver.max_iterations,
+            shift_inequalities=self.settings.solver.shift_inequalities,
         )
 
     def make_job(self, key: Any, request: Request, animate: bool) -> PlanJob:
         return PlanJob(key, request, self.options(), self.variant.value, self.warm.value, animate)
+
+    def save_settings(self, path=None):
+        """Write :meth:`current_settings` to ``path`` (default ``<cache_root()>/planner-<time>.yaml``); returns it."""
+        path = path if path is not None else cache_root() / f"planner-{time.strftime('%Y%m%d-%H%M%S')}.yaml"
+        path = self.current_settings().save(path, "# planner settings saved from the grasp demo; pass with "
+                                                  "--planner-config")
+        if self.saved is not None:
+            self.saved.content = f"Saved to `{path}`"
+        return path
+
+    def current_settings(self) -> PlannerSettings:
+        """The GUI's values as settings (unchanged ones, such as contact_check, from the loaded file)."""
+        s = self.settings
+        values = dict(zip(WEIGHT_NAMES, (float(w.value) for w in self.weights)))
+        preset = self.preset.value if self.preset.value in PRESETS else self._last_preset
+        base = dict(zip(WEIGHT_NAMES, PRESETS[preset]))
+        over = {k: (None if abs(values[k] - base[k]) <= 1e-12 else values[k]) for k in WEIGHT_NAMES}
+        if self.drift_limited:
+            drift, over["wr"] = float(self.drift.value), None
+        elif over["wr"] is None:
+            drift = float(self.drift.value) if self.drift is not None else s.finger_drift_limit_mm
+        else:
+            drift = None
+        out = dataclasses.replace(
+            s,
+            variant=self.variant.value,
+            preset=preset,
+            finger_drift_limit_mm=drift,
+            weights=WeightOverrides(**over),
+            T=int(self.T.value),
+            seed=self.seed_mode(),
+            warm_start=bool(self.warm.value),
+            solver=dataclasses.replace(s.solver, name=self.solver.value, time_limit_s=float(self.time_limit.value)),
+        )
+        out.check("GUI")
+        return out

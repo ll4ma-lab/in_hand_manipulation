@@ -4,15 +4,21 @@
     uv run in-grasp-grasps --objects hand-sized           # the demo's whole catalogue
     uv run in-grasp-grasps --objects Apple 025_mug --n-contact 4
     uv run in-grasp-grasps --mesh ~/meshes/part.stl
+    uv run in-grasp-grasps --config my_grasps.yaml --objects benchmark   # settings from a YAML file
+
+Settings come from grasps.yaml (in_grasp/configs/), then --config (a partial file merged over it), then
+any flags below; --print-config shows the result.
 """
 
 from __future__ import annotations
 
 import argparse
 import sys
+from pathlib import Path
 
 from ..objects import YCB_MESHES, ObjectEntry, catalog
-from . import DEFAULT_PARAMS, GraspGenerationError, LightningGrasp
+from ..config import ConfigError, GraspSettings
+from . import GraspGenerationError, LightningGrasp
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -22,15 +28,29 @@ def main(argv: list[str] | None = None) -> int:
                     help="'benchmark', 'hand-sized', or catalogue names (Apple, 025_mug, ...)")
     ap.add_argument("--mesh", action="append", default=[], help="a mesh file in metres (repeatable)")
     ap.add_argument("--force", action="store_true", help="regenerate cached objects")
-    for k, v in DEFAULT_PARAMS.items():
+    ap.add_argument("--config", type=Path, default=None, help="a grasps.yaml with the settings to change")
+    ap.add_argument("--print-config", action="store_true", help="print the effective settings and exit")
+    defaults = GraspSettings.load().params()
+    for k, v in defaults.items():
         flag = f"--{k.replace('_', '-')}"
         if k == "seed":
-            ap.add_argument(flag, type=int, default=None, help="default: 0, or a fresh seed with --force")
+            ap.add_argument(flag, type=int, default=None, help="default: the config's, or a fresh seed with --force")
         elif isinstance(v, bool):
-            ap.add_argument(flag, action="store_true")
+            ap.add_argument(flag, action=argparse.BooleanOptionalAction, default=None)
+        elif isinstance(v, list):
+            ap.add_argument(flag, type=float, nargs=len(v), default=None, metavar=("X", "Y", "Z"))
         else:
-            ap.add_argument(flag, type=type(v), default=v)
+            ap.add_argument(flag, type=type(v), default=None)
     a = ap.parse_args(argv)
+    try:
+        settings = GraspSettings.load(a.config)
+        flags = {k: getattr(a, k) for k in defaults if getattr(a, k) is not None and k != "seed"}
+        settings = settings.with_params(**flags)
+    except (ConfigError, ValueError) as e:
+        ap.error(str(e))
+    if a.print_config:
+        print(settings.to_yaml("# effective grasp generator settings"), end="")
+        return 0
 
     entries: list[ObjectEntry] = []
     cat = {e.name: e for e in catalog()}
@@ -48,8 +68,8 @@ def main(argv: list[str] | None = None) -> int:
     if not entries:
         ap.error("nothing to do: give --objects and/or --mesh")
 
-    params = {k: getattr(a, k) for k in DEFAULT_PARAMS if getattr(a, k) is not None}
-    lg = LightningGrasp()
+    params = {"seed": a.seed} if a.seed is not None else {}
+    lg = LightningGrasp(settings=settings)
     failed = 0
     print(f"{'object':28s} {'grasps':>6s}  cache")
     try:

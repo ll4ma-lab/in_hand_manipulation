@@ -18,7 +18,7 @@ sudo apt install build-essential gfortran libeigen3-dev libboost-all-dev libtbb-
   libfcl-dev liboctomap-dev libpcl-dev libopenmpi-dev   # last line: finger gaiting, Bala's 2017 servers
 uv sync                  # builds the C++ planner; the first run also builds IPOPT, pagmo2 and the SNOPT plugin (~2 min)
 uv run in-grasp-demo     # the grasp demo, http://localhost:8090 (grasps need ../lightning-grasp, see below)
-uv run pytest            # 190 tests
+uv run pytest            # 237 tests
 ```
 
 The first `uv sync` downloads three pinned dependencies Ubuntu doesn't package (or packages too old) and builds them into the CMake build directory (`_skbuild/`), see `cmake/deps.cmake`: IPOPT 3.14.19 (Ubuntu has 3.11; pagmo and the planner's time limit need 3.14), pagmo2 2.20.0 and `pagmo_plugins_nonfree` (the SNOPT plugin). Their shared libraries are installed next to the extension modules. Later `uv sync` runs reuse them, and rebuild the planner when its C++ sources change. The build ignores an active conda env and `/opt/ros`, so neither can mix other copies of these libraries in.
@@ -48,15 +48,42 @@ uv run in-grasp-demo                            # http://localhost:8090; same as
 
 - **Object** lists Bala's ten objects, then every YCB `google_16k` object no larger than 12 cm (`objects.catalog()`); **Mesh file** loads any mesh in metres. Selecting an object loads its cached grasps, or generates them (about 25 s for the first object while Lightning Grasp prepares the hand, then 3–12 s). **Fingers in contact** (3 or 4) and **Allow palm contact** are Lightning Grasp settings with their own cache entries; **Regenerate grasps** draws a new set.
 - **Grasp** steps through the grasps by rank, sorted by ε (Ferrari–Canny), by the joint margin of the contact fingers, or of all joints. The hand and object show the grasp, with its contact points and normals. Choosing a grasp sets the planner's fingers to its contact fingers and puts the goal gizmo on the object.
-- **Goal**: drag the gizmo, or press **Random reachable goal**. Bala's methods carry the object rigidly with the thumb tip, so a grasp reaches exactly only the poses its four thumb joints can produce; the button moves the thumb joints (up to 0.25 rad each) and sets the goal where the object follows. On such goals the planner gets within 2 mm and 2° about 95% of the time. A freely dragged goal is usually off that set, and the plan is the method's compromise.
-- **Planner**, **Weights**, **Solver**, **Playback** and **Display** work as in the benchmark demo below. **Result** adds each contact fingertip's gap to the object surface at the start and end of the plan (signed distance minus the 14 mm tip radius; + is a gap, − is penetration): relaxed rigidity lets the non-rigid fingers slide.
+- **Goal**: drag the gizmo, or press **Random reachable goal**. Bala's methods carry the object rigidly with the thumb tip, and `rr_const` holds every other contact fingertip within the drift limit of its place on the object. With the contacts held, a grasp reaches the poses its thumb can carry the object to *and* its other contact fingers can follow within their joint limits. Each plan is seeded with a trajectory to the nearest such pose (`rigid.closest_rigid`, `rigid.rigid_path`: the contacts held at every step, the roll within its limit), and the Goal folder says how far that pose is from the goal. **Random reachable goal** moves the thumb joints by a random step (0.05–0.25 rad) and keeps the goal only if every other contact finger can follow it (`rigid.follow_thumb`, within 0.3 mm; up to 40 tries).
+- **Planner** adds to the benchmark demo's panel: **Finger drift limit (mm)**, which sets `wr = 1e-4 / limit²` under `rr_const` (`planner.wr_for_drift`; the `wr` weight follows it and the slider is off for the other variants, where `wr` weighs a cost); **Seed** (`rigid_ik`, or `two_stage`, Bala's benchmark solve); and **Save settings**, which writes the panel to a YAML file for `--planner-config`. Released goals try the rigid seed first, then a warm start from the previous plan, then the two-stage solve; Live drags skip the rigid fit (0.2–0.5 s).
+- **Result** adds a contact table: each contact fingertip's largest drift from its place (`rigid.finger_drift`, rr_const's measure) and its gap to the object surface at the start and end (signed distance minus the 14 mm tip radius; + gap, − penetration). A finger is flagged when its drift passes the limit, or its gap grows ("lost contact") or shrinks ("penetrating") by more than 2 mm; the change counts, since Lightning Grasp leaves contacts up to 3 mm off the surface. The status line says "contacts held" or names the finger.
+- **Weights**, **Solver**, **Playback** and **Display** work as in the benchmark demo below.
+
+Results on Apple, Banana and Tuna (the top 8 grasps by joint margin of the contact fingers), with `planner.yaml`:
+
+| Goals | Planner settings | Reached (2 mm, 2°) | Finger drift, median / max | Contact flagged |
+|---|---|---|---|---|
+| Fingers can follow (24; median 15 mm) | `planner.yaml` (5 mm) | 88% | 0.6 / 2.3 mm | 0% |
+| | Bala's (44.7 mm) | 100% | 19.1 / 28.6 mm | 100% |
+| 50 mm away (24) | `planner.yaml` | 0% (stops at the nearest held pose) | 0.0 / 5.0 mm | 12% |
+| | Bala's | 0% | 36.7 / 43.4 mm | 100% |
 
 How it fits together:
 - Lightning Grasp runs in a worker process under its own interpreter (`src/in_grasp/grasps/lg_worker.py`, started by `grasps.LightningGrasp`). The worker registers the V5 with Lightning Grasp; the lightning-grasp repo isn't modified. It keeps grasps with the thumb in contact, no palm contact, force closure at μ = 0.5 and joints within limits, removes near-duplicates and keeps the best 200 by ε.
 - A grasp's `q` is in planner joint order and its `object_pose` is the object (the mesh file's frame) in `palm_link`, so `GraspSet.request(i, goal)` is directly a planner `Request`.
 - Grasps are cached in `~/.cache/in_grasp/grasps` (`$IN_GRASP_CACHE`), keyed by the mesh's and the hand URDF's contents and the settings; cached objects need no GPU. `LIGHTNING_GRASP_ROOT` / `LIGHTNING_GRASP_PYTHON` point at another checkout or interpreter; the worker's log is `~/.cache/in_grasp/lightning/worker.log`.
 
-Options: `--object NAME|YCB_ID|FILE`, `--variant`, `--host`, `--port`.
+Options: `--object NAME|YCB_ID|FILE`, `--variant`, `--planner-config FILE`, `--grasp-config FILE`, `--print-config`, `--host`, `--port`.
+
+## Configuration
+
+Settings live in YAML files in `src/in_grasp/configs/`, each setting commented there; `config.py` loads them.
+
+| File | Used by | Holds |
+|---|---|---|
+| `planner.yaml` | the grasp demo (`PlannerSettings.load()`) | variant, preset, `finger_drift_limit_mm` (5), weight overrides, T, `seed` (`rigid_ik`), warm start, solver, `contact_check`, `reachable_goal` |
+| `planner_bala.yaml` | the benchmark demo (`PlannerSettings.bala()`) | Bala's: the rr preset (drift limit off, so 44.7 mm), T = 10, `two_stage` |
+| `grasps.yaml` | the grasp demo, `in-grasp-grasps`, `LightningGrasp` (`GraspSettings.load()`) | `synthesis` (contacts, batch sizes, palm contacts, μ, seed), `filter` (keep, contact error, joint tolerance, deduplication), `hand.canonical_box`, `timeout_s` |
+
+- **Your own file** needs only the keys you change; it is merged over the shipped file section by section: `--planner-config`, `--grasp-config` (`in-grasp-demo`), `--config` (`in-grasp-grasps`, whose flags override the file), or `PlannerSettings.load(path)`, `GraspSettings.load(path)`. A planner file for the benchmark demo is merged over `planner_bala.yaml`.
+- **Checked**: an unknown key, a wrong type or an impossible value (an unknown variant, `T: 0`, both `weights.wr` and a drift limit) is an error naming the file and the key. `--print-config` prints the effective settings; `to_yaml()` and `save()` write them.
+- **Using them in Python**: `Planner.from_settings(s)`, `s.request_kwargs()` (weights and T for a `Request` or `GraspSet.request`), `s.solver_options(planner.has_snopt)`; `LightningGrasp(settings=g)`, `g.params()` (the worker's flat parameters), `g.with_params(keep=50)`.
+- **The grasp cache** is keyed by every grasp setting except the seed and the timeout, so a changed setting generates a new set (the old one stays cached). `lg_worker.DEFAULTS` mirrors `grasps.yaml` for running the worker by hand; `tests/test_config.py` keeps them equal.
+- **Not in them**: the hand model (the URDF is the single source) and `in-grasp-bench`, which reproduces Bala's paper with his settings.
 
 ## Benchmark demo
 
@@ -98,6 +125,7 @@ planner.plan(req, SolverOptions(solver="snopt"))             # one solve, with S
 - Poses are 4×4 transforms in `palm_link`. Joints are ordered index, middle, ring, thumb × joints 0..3.
 - `Planner()` runs on the Allegro V5; for a Lightning Grasp grasp, `LightningGrasp().generate(mesh).request(i, goal)` builds the request ([Grasp demo](#grasp-demo)).
 - `Request` mirrors the original ROS service. `weights` is `[wo, wr, wd, wi, vel_limit]` (presets `rr`, `rpo`, `rp`, `pc`, `ik`), and `fingers` must include the thumb (3), the only supported rigid finger. Seed with `final_joints` (linear interpolation) or `initial_jtraj` (a previous `(T+1, 16)` plan). Bad requests raise `ValueError`.
+- **Relaxed rigidity's drift limit.** Under `rr_const`, `wr` bounds how far each non-thumb contact fingertip may drift from its place relative to the thumb: `sqrt(1e-4 / wr)`, 44.7 mm for `PRESETS["rr"]`. Use `wr_for_drift(0.005)` (5 mm) to hold contacts, and seed with `rigid.rigid_path(planner, q0, rigid.closest_rigid(...).q, fingers, T)` as `initial_jtraj`; `PlannerSettings` (`config.py`) does both from `planner.yaml` ([Configuration](#configuration)).
 - `SolverOptions` selects `snopt` (the default when its library is found) or `ipopt`, a `time_limit`, and extra solver options (`integer_options` / `numeric_options`). `shift_inequalities` (MIGRATION.md M2, M5) defaults to what each solver and variant needs.
 - Solves are serialized process-wide (one lock) and release the GIL, so a GUI thread keeps running while a plan is computed.
 - With IPOPT, `rr_cost` often ends with a non-success `solver_status` while still returning a feasible, accurate plan. Judge it by `feasible` and the pose error.
@@ -207,7 +235,9 @@ With `IN_GRASP_SNOPT_LIB` set when CMake configures, ctest also runs the smoke t
 
 | Path | Contents |
 |---|---|
-| `src/in_grasp/planner.py` | the planner API: `Planner`, `Request`, `SolverOptions`, `Result`, `PRESETS`, `plan_two_stage` |
+| `src/in_grasp/planner.py` | the planner API: `Planner`, `Request`, `SolverOptions`, `Result`, `PRESETS`, `plan_two_stage`; `drift_limit` / `wr_for_drift` (rr_const's fingertip drift bound) |
+| `src/in_grasp/config.py`, `configs/*.yaml` | the YAML settings: `PlannerSettings` (`planner.yaml`, `planner_bala.yaml`), `GraspSettings` (`grasps.yaml`) |
+| `src/in_grasp/rigid.py` | rigid grasp kinematics on the planner's KDL model: `follow_thumb`, `closest_rigid`, `rigid_path` (the grasp demo's seed), `finger_drift` |
 | `src/in_grasp/hand.py`, `assets/allegro_v5/` | the hand models (`ALLEGRO_V5`, `ALLEGRO_V4_BALA`); the V5 URDF and meshes |
 | `src/in_grasp/grasps/` | Lightning Grasp: the client and cache (`__init__.py`), the worker (`lg_worker.py`, runs under Lightning Grasp's Python), the `in-grasp-grasps` CLI (`__main__.py`) |
 | `src/in_grasp/viz/` | `grasp_demo.py` (the main demo), `live.py` (the benchmark demo), `planning.py` (their shared planning worker and Planner panel), `replay.py` (the replay viewer), `gait.py` (the finger-gaiting viewer), `common.py` (shared scene and playback) |
@@ -225,7 +255,7 @@ With `IN_GRASP_SNOPT_LIB` set when CMake configures, ctest also runs the smoke t
 | `cpp/` | planner shell, bindings, smoke test, vendored ll4ma pieces, SNOPT shim; `gait2017_*` (his 2017 gait servers' shells) and `third_party/bala2017/` (his 2017 C++ stack, ROS-free) |
 | `scripts/` | `make_allegro_v5.py` (the V5 hand asset), `build_snopt.sh` (SNOPT, outside the repo), `build_pyopt.sh` (pyOpt with SNOPT, for Bala's Python servers), `build_pykdl.sh` (PyKDL, for Bala's Python gait code) |
 | `results/` | benchmark results; his gait loop's outcomes and step provenance (M9 P3) |
-| `tests/` | pytest suite (190 tests; SNOPT, pyOpt, PyKDL, YCB-mesh, C++ gait-server and GPU (`-m gpu`, Lightning Grasp) ones skip without them) |
+| `tests/` | pytest suite (237 tests; SNOPT, pyOpt, PyKDL, YCB-mesh, C++ gait-server and GPU (`-m gpu`, Lightning Grasp) ones skip without them) |
 
 ## Known issues
 

@@ -12,8 +12,12 @@ for later requests (the hand is prepared once, about 8 s), and caches each objec
 
 Where Lightning Grasp lives: ``$LIGHTNING_GRASP_ROOT`` (default ``../lightning-grasp`` next to this repo)
 and ``$LIGHTNING_GRASP_PYTHON`` (default its ``.venv/bin/python``). The cache is
-``<cache_root()>/grasps``; an entry is keyed by the mesh's and the hand URDF's contents and the parameters
+``<cache_root()>/grasps``; an entry is keyed by the mesh's and the hand URDF's contents and the settings
 other than the seed, so it holds the latest set drawn for them (``generate(..., force=True)`` redraws).
+
+Settings come from ``grasps.yaml`` (:class:`in_grasp.config.GraspSettings`): ``LightningGrasp(settings=
+GraspSettings.load("my_grasps.yaml"))``; keyword overrides use its flat names (``GraspSettings.params()``),
+e.g. ``lg.generate(mesh, n_contact=4)``.
 """
 
 from __future__ import annotations
@@ -28,15 +32,13 @@ from pathlib import Path
 
 import numpy as np
 
+from ..config import GraspSettings
 from ..hand import ALLEGRO_V5, FINGERS, HandSpec
 from ..kinematics import THUMB
 from ..paths import cache_root, lightning_python, lightning_root
 from ..planner import Request
 
 WORKER = Path(__file__).with_name("lg_worker.py")
-# lg_worker.DEFAULTS (that file runs under another interpreter, so it isn't imported here)
-DEFAULT_PARAMS = dict(n_contact=3, batch_outer=128, batch_inner=128, palm_contacts=False, mu=0.5, keep=200,
-                      max_contact_error_mm=3.0, seed=0)
 SORT_KEYS = {
     "epsilon": "ε (Ferrari–Canny)",
     "contact_margin": "joint margin of the contact fingers",
@@ -136,10 +138,13 @@ class LightningGrasp:
         root: str | Path | None = None,
         python: str | Path | None = None,
         cache_dir: str | Path | None = None,
+        settings: GraspSettings | None = None,
     ):
+        """``settings`` defaults to the shipped ``grasps.yaml``."""
         if hand is not ALLEGRO_V5:
             raise ValueError("the Lightning Grasp worker defines the Allegro V5 only (lg_worker.py)")
         self.hand = hand
+        self.settings = settings if settings is not None else GraspSettings.load()
         self.root = Path(root) if root is not None else lightning_root()
         self.python = Path(python) if python is not None else lightning_python()
         self.cache_dir = Path(cache_dir) if cache_dir is not None else cache_root() / "grasps"
@@ -159,13 +164,9 @@ class LightningGrasp:
         return None
 
     # ---------------- cache ----------------
-    @staticmethod
-    def params(**overrides) -> dict:
-        unknown = set(overrides) - set(DEFAULT_PARAMS)
-        if unknown:
-            raise ValueError(f"unknown Lightning Grasp parameters {sorted(unknown)}")
-        p = {**DEFAULT_PARAMS, **overrides}
-        return {k: type(DEFAULT_PARAMS[k])(v) for k, v in p.items()}
+    def params(self, **overrides) -> dict:
+        """The worker's flat parameters: the settings, with ``overrides`` (same names) applied and checked."""
+        return self.settings.with_params(**overrides).params()
 
     def cache_path(self, mesh: str | Path, **params) -> Path:
         mesh = Path(mesh)
@@ -179,10 +180,12 @@ class LightningGrasp:
         return GraspSet.load(path, self.hand) if path.is_file() else None
 
     # ---------------- generation ----------------
-    def generate(self, mesh: str | Path, force: bool = False, timeout: float = 600.0, **params) -> GraspSet:
+    def generate(self, mesh: str | Path, force: bool = False, timeout: float | None = None, **params) -> GraspSet:
         """Grasps for ``mesh``: from the cache unless ``force``, which draws a new set (with a new seed
-        unless one is given) and replaces the cached one. Raises GraspGenerationError."""
+        unless one is given) and replaces the cached one. ``timeout`` defaults to the settings'
+        ``timeout_s``. Raises GraspGenerationError."""
         mesh = Path(mesh).resolve()
+        timeout = float(self.settings.timeout_s if timeout is None else timeout)
         if force and "seed" not in params:
             params["seed"] = int.from_bytes(os.urandom(3), "little")
         path = self.cache_path(mesh, **params)

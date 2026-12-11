@@ -10,7 +10,8 @@ import numpy as np
 import pytest
 import trimesh
 
-from in_grasp.grasps import DEFAULT_PARAMS, GraspGenerationError, GraspSet, LightningGrasp, object_stem
+from in_grasp.config import GraspSettings
+from in_grasp.grasps import GraspGenerationError, GraspSet, LightningGrasp, object_stem
 from in_grasp.hand import ALLEGRO_V5, ALLEGRO_V4_BALA
 from in_grasp.kinematics import THUMB, HandModel
 from in_grasp.objects import HAND_SIZED, YCB_MESHES, ObjectEntry, catalog
@@ -46,6 +47,11 @@ def test_cache_key(tmp_path, sphere_mesh):
     assert a.parent == tmp_path / "cache" and a.name.startswith("ball-")
     assert lg.cache_path(sphere_mesh, seed=7) == a  # a redraw replaces the entry
     assert lg.cache_path(sphere_mesh, n_contact=4) != a
+    assert lg.cache_path(sphere_mesh, keep=40) != a  # every setting but the seed is in the key
+    assert lg.cache_path(sphere_mesh, canonical_box_min=[0.07, -0.03, -0.065]) != a
+    other = LightningGrasp(root=tmp_path / "nowhere", cache_dir=tmp_path / "cache",
+                           settings=GraspSettings.load().with_params(dedupe_position_mm=1.0))
+    assert other.cache_path(sphere_mesh) != a
     with pytest.raises(ValueError):
         lg.cache_path(sphere_mesh, colour="red")
     assert lg.cached(sphere_mesh) is None
@@ -108,12 +114,21 @@ def _gpu_ready() -> str | None:
 @pytest.mark.skipif(_gpu_ready() is not None, reason=str(_gpu_ready()))
 def test_lightning_grasp_worker_end_to_end(tmp_path):
     mesh = ycb_root() / "013_apple/google_16k/nontextured.stl"
-    lg = LightningGrasp(cache_dir=tmp_path)
+    cfg = tmp_path / "grasps.yaml"  # a partial settings file, as a user would write it
+    cfg.write_text("filter:\n  keep: 40\n  dedupe_position_mm: 5.0\nsynthesis:\n  seed: 1\n")
+    settings = GraspSettings.load(cfg)
+    lg = LightningGrasp(cache_dir=tmp_path, settings=settings)
     try:
-        gs = lg.generate(mesh, keep=40, seed=1)
+        gs = lg.generate(mesh)
     finally:
         lg.close()
-    assert 0 < len(gs) <= 40 and gs.meta["params"]["n_contact"] == DEFAULT_PARAMS["n_contact"]
+    assert gs.meta["params"] == settings.params()  # the worker ran with exactly these settings
+    assert 0 < len(gs) <= 40 and gs.meta["params"]["n_contact"] == 3
+    for i in range(len(gs)):  # deduplicated with the file's thresholds
+        for j in range(i):
+            near = (np.abs(gs.q[i] - gs.q[j]).max() < 0.05
+                    and np.linalg.norm(gs.object_pose[i, :3, 3] - gs.object_pose[j, :3, 3]) < 0.005)
+            assert not near, (i, j)
     assert gs.fingers[:, THUMB].all() and (gs.fingers.sum(1) == 3).all()
     assert (gs.metrics["epsilon"] > 0).all()
     hand = HandModel(ALLEGRO_V5)

@@ -8,6 +8,7 @@ demo (:mod:`in_grasp.viz.planning`).
 
 from __future__ import annotations
 
+import dataclasses
 import threading
 import time
 from types import SimpleNamespace
@@ -15,6 +16,7 @@ from types import SimpleNamespace
 import numpy as np
 import viser
 
+from ..config import PlannerSettings
 from ..data import Goal, load_goal_poses
 from ..hand import ALLEGRO_V4_BALA
 from ..kinematics import HandModel, pose6_to_matrix, pose_error, wxyz_position_to_matrix
@@ -37,12 +39,18 @@ from .planning import (  # noqa: F401  (re-exported for callers of the old modul
 def run_live(
     host: str = "0.0.0.0",
     port: int = 8090,
-    variant: str = "rr_const",
+    variant: str | None = None,
     goal_row: int = 0,
     block: bool = True,
+    settings: PlannerSettings | None = None,
 ) -> SimpleNamespace | None:
-    """Start the live planner demo. With ``block=False`` return the server, GUI
-    handles, worker and state instead of serving forever (used by the tests)."""
+    """Start the live planner demo. ``settings`` defaults to Bala's (``planner_bala.yaml``); ``variant``
+    overrides theirs. With ``block=False`` return the server, GUI handles, worker and state instead of
+    serving forever (used by the tests)."""
+    settings = settings if settings is not None else PlannerSettings.bala()
+    if variant is not None:
+        settings = dataclasses.replace(settings, variant=variant)
+    variant = settings.variant
     planners: dict[str, Planner] = {variant: Planner(variant=variant, hand=ALLEGRO_V4_BALA)}  # fails early if not built
     goals = load_goal_poses("relaxed-rigidity")
 
@@ -69,7 +77,7 @@ def run_live(
         gui_goal = server.gui.add_dropdown("Goal", [g.label for g in goals], initial_value=goals[goal_row].label)
         gui_reset = server.gui.add_button("Reset goal pose", hint="Move the gizmo back to the benchmark goal")
         gui_info = server.gui.add_markdown("")
-    controls = PlannerControls(server, scene, get_planner, variant)
+    controls = PlannerControls(server, scene, get_planner, settings)
     gui_plan, gui_live = controls.plan, controls.live
     with server.gui.add_folder("Result"):
         gui_result = server.gui.add_markdown("")

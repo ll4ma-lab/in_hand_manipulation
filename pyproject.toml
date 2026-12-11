@@ -23,6 +23,7 @@ dependencies = [
   "trimesh",
   "yourdfpy>=0.0.53",
   "viser>=1.0",
+  "pyyaml",  # the planner and grasp generator settings (in_grasp/configs/*.yaml)
   # Bala's 2017 Python gait code (in_grasp.bala). It also needs PyKDL and pyOpt, which aren't on PyPI:
   # in_grasp_py/scripts/build_pykdl.sh and build_pyopt.sh build them into .venv.
   "urdf-parser-py",

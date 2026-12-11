@@ -1,0 +1,32 @@
+# Grasp generator settings: Lightning Grasp on the Allegro V5, for the grasp demo and in-grasp-grasps.
+#
+# Edit this file, or keep your own with only the keys you change and pass it in:
+#   uv run in-grasp-demo --grasp-config my_grasps.yaml
+#   uv run in-grasp-grasps --config my_grasps.yaml --objects benchmark
+#   GraspSettings.load("my_grasps.yaml")             # in Python (in_grasp.config)
+# Cached grasps are keyed by every setting here except synthesis.seed and timeout_s, so changing one
+# generates a new set (the old one stays cached).
+
+synthesis:
+  n_contact: 3          # fingertips in contact, the thumb always among them (the demo offers 3 or 4)
+  batch_outer: 128      # Lightning Grasp's batch sizes: more finds more grasps, slower and more GPU memory
+  batch_inner: 128
+  palm_contacts: false  # allow the palm to touch the object (Bala's methods move it with the fingertips)
+  mu: 0.5               # friction coefficient for force closure and epsilon
+  seed: 0               # Regenerate draws a fresh one
+
+filter:
+  keep: 200                        # the best grasps by epsilon (Ferrari-Canny) to keep
+  max_contact_error_mm: 3.0        # fingertip-to-surface error Lightning Grasp may leave
+  joint_limit_tolerance_rad: 1.0e-6
+  dedupe_joint_rad: 0.05           # drop a grasp within both of these of a better one
+  dedupe_position_mm: 3.0
+
+hand:
+  # palm_link frame, m: where Lightning Grasp places an object surface point before the fingers search
+  # for contacts (Lightning Grasp's V4 box moved with the V5's fingertips; see grasps/lg_worker.py).
+  canonical_box:
+    min: [0.072, -0.03, -0.065]
+    max: [0.122, 0.03, 0.015]
+
+timeout_s: 600  # per object, including preparing the hand on the first one
